@@ -1,10 +1,10 @@
 (()=>{"use strict";
 const $=id=>document.getElementById(id),pass=$("teamPass"),join=$("joinTeam"),retry=$("retryPass"),choices=$("joinOptions");
 const token=new URLSearchParams(location.hash.slice(1)).get("invite")||"";
-const valid=/^[a-f0-9]{48}$/.test(token);
+const valid=/^[a-f0-9]{48}$/.test(token), intentKey="todo-invite-join-intent", intentDuration=30*60*1000;
 const err=message=>{$("passError").textContent=message};
 let stage="loading",generation=0;
-function clearHandoff(){try{sessionStorage.removeItem("todo-pending-invite");sessionStorage.removeItem("todo-invite-auth")}catch{}}
+function clearHandoff(){try{sessionStorage.removeItem("todo-pending-invite");sessionStorage.removeItem("todo-invite-auth");sessionStorage.removeItem(intentKey)}catch{}}
 document.querySelectorAll("[data-exit]").forEach(a=>a.addEventListener("click",clearHandoff));
 function photo(value,initials){
  const out=$("teamPhoto");out.replaceChildren(document.createTextNode(initials));
@@ -26,7 +26,7 @@ function paint(next,data={}){
   $("passDetail").textContent="Join this workspace to plan projects and check off tasks together.";
   photo(data.avatar,data.name.trim().split(/\s+/).slice(0,2).map(w=>w[0]||"").join("").toUpperCase()||"T");
  }else if(next==="auth"){
-  $("passDetail").textContent="Sign in or create an account, then return here to join the team.";
+  $("passDetail").textContent="Sign in or create an account to join this team automatically.";
  }else if(!joining){
   $("passCaption").textContent="Overspill Todo";
   $("teamName").textContent=next==="loading"?"Checking your invite…":next==="expired"?"Link expired":"Couldn’t load this invite";
@@ -35,7 +35,7 @@ function paint(next,data={}){
  }
 }
 async function post(op){
- const res=await fetch("/api/"+op,{method:"POST",cache:"no-store",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({token}),signal:AbortSignal.timeout(12000)});
+ const res=await fetch("/api/"+op,{method:"POST",cache:"no-store",credentials:"same-origin",referrerPolicy:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({token}),signal:AbortSignal.timeout(12000)});
  let body;try{body=await res.json()}catch{throw Error("The service is unavailable. Try again.")}
  return {ok:res.ok,status:res.status,body};
 }
@@ -49,30 +49,59 @@ async function preview(){
   if(!r.ok)throw Error();
   if(r.body?.status!=="active"||typeof r.body.name!=="string"||!Number.isSafeInteger(r.body.memberCount)){clearHandoff();paint("expired");return}
   current=r.body;paint("active",current);
+  const intent=readIntent();
+  if(intent?.token===token&&intent.expiresAt<=Date.now()){
+   clearHandoff();err("Your sign-in step expired. Select Join team to continue.");
+  }else if(intent?.token===token&&intent.authenticated===true){
+   // Consume before sending so reloads and retries never trigger another automatic join.
+   clearHandoff();await joinTeam(true);
+  }else if(intent&&intent.token!==token)clearHandoff();
+
  }catch{if(g===generation)paint("error")}
 }
+function readIntent(){
+ try{return JSON.parse(sessionStorage.getItem(intentKey)||"null")}catch{return null}
+}
 function account(mode){
- try{sessionStorage.setItem("todo-pending-invite",token);sessionStorage.setItem("todo-invite-auth",mode)}
- catch{err("Your browser blocked this sign-in step. Allow session storage and try again.");return}
+ try{
+  sessionStorage.setItem("todo-pending-invite",token);
+  sessionStorage.setItem("todo-invite-auth",mode);
+  sessionStorage.setItem(intentKey,JSON.stringify({token,expiresAt:Date.now()+intentDuration,authenticated:false}));
+ }catch{clearHandoff();err("Your browser blocked this sign-in step. Allow session storage and try again.");return}
  location.assign("/");
 }
-join.onclick=async()=>{
+async function joinTeam(automatic=false){
  if(stage!=="active")return;
  paint("joining");
  try{
   const r=await post("invite_join");
-  if(r.status===401){paint("auth");$("signIntoTeam").focus();return}
-  if(r.status===428){account("signin");return}
+  if(r.status===401){
+   paint("auth");if(automatic)err("Your session expired before you could join. Sign in again to continue.");
+   $("signIntoTeam").focus();return
+  }
+  if(r.status===428){
+   if(automatic){paint("auth");err("Finish setting up your account, then continue joining.");$("signIntoTeam").focus()}
+   else account("signin");
+   return;
+  }
   if(r.status===404||r.status===410){await preview();if(stage==="active")err("Couldn’t join this team. Try again.");return}
   if(!r.ok||!/^[a-f0-9-]{36}$/i.test(r.body?.spaceId||""))throw Error(r.body?.error||"Couldn’t join this team. Try again.");
   clearHandoff();
-  try{sessionStorage.setItem("todo-space",r.body.spaceId);localStorage.removeItem("overspill-todo-guest-active")}catch{}
+  try{sessionStorage.setItem("todo-space",r.body.spaceId);sessionStorage.removeItem("todo-welcome")}catch{}
+  try{localStorage.removeItem("overspill-todo-guest-active")}catch{}
   location.replace("/");
- }catch(e){paint("active",current);err(e.message||"Couldn’t join this team. Try again.")}
-};
+ }catch(e){
+  paint("active",current);
+  err(automatic?"You’re signed in, but we couldn’t finish joining. "+(joinErrorDetail(e)):(e.message||"Couldn’t join this team. Try again."));
+ }
+}
+function joinErrorDetail(e){
+ return e.name==="TimeoutError"||e.name==="TypeError"?"Check your connection, then select Join team to retry.":(e.message||"Select Join team to retry.");
+}
+join.onclick=()=>joinTeam();
 retry.onclick=preview;
-$("signIntoTeam").onclick=()=>account("signin");
-$("createForTeam").onclick=()=>account("signup");
+$("signIntoTeam").onclick=()=>{if(stage==="auth")account("signin")};
+$("createForTeam").onclick=()=>{if(stage==="auth")account("signup")};
 window.addEventListener("hashchange",()=>location.reload());
 void preview();
 })();

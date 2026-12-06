@@ -48,7 +48,7 @@ function legacyMatches(p,env){
 }
 const authOps=new Set(["login","register","activate","recover_questions","recover_reset"]);
 const postOps=new Set(["setup","profile","logout","team_create","presence","team_settings","team_leave","team_delete","invite_create","invite_revoke","invite_public_preview","invite_preview","invite_join","discover_join","member_role","member_remove","member_ban","member_unban","admin_create","admin_disable","export","import",...authOps]);
-const getOps=new Set(["me","state","discover","invite_list","ban_list","admin_list","avatar"]);
+const getOps=new Set(["me","state","discover","invite_list","ban_list","admin_list","avatar","public_team_avatar"]);
 export default {async fetch(request,env){
  const url=new URL(request.url),path=url.pathname,method=request.method,formLogin=path==="/api/login"&&method==="POST"&&request.headers.get("Content-Type")?.includes("application/x-www-form-urlencoded");
  const redirect=(target,cookie)=>new Response(null,{status:303,headers:{...security,Location:target,...(cookie?{"Set-Cookie":cookie}:{})}});
@@ -99,6 +99,10 @@ export default {async fetch(request,env){
  const r=await rpc(op,p,token,ip,env);
  if(r?.error)return fail(r.error,r.status||400);
  if(op==="logout")return json({},200,{"Set-Cookie":clearCookie});
+ if(op==="public_team_avatar"){
+ const image=webpBytes(r.avatar);if(!image)return fail("Team picture not found",404);
+ return new Response(image,{headers:{...security,"Cache-Control":"private, no-store","Content-Type":"image/webp","Vary":"Cookie"}});
+ }
  if(op==="avatar"){
  const b=webpBytes(r.avatar);if(!b)return fail("Profile picture unavailable",404);
  return new Response(b,{headers:{...security,"Cache-Control":p.spaceId?"private, no-store":"private, max-age=900","Content-Type":"image/webp",Vary:"Cookie"}});

@@ -211,7 +211,9 @@ begin
  if tok is null or tok !~ '^[a-f0-9]{64}$' then return todo_v2.fail('Sign in required',401);end if;
  select ac.* into a from todo_v2.sessions se join todo_v2.accounts ac on ac.id=se.account_id where se.token_hash=todo_v2.sha(tok) and se.expires_at>now() and not ac.disabled;
  if a.id is null then return todo_v2.fail('Sign in required',401);end if;
- if op<>'presence' and not todo_v2.rate('user:'||a.id::text,180,60) then return todo_v2.fail('Too many requests',429);end if;
+ if op='public_team_avatar' then
+  if not todo_v2.rate('team-logo:'||a.id::text,240,60) then return todo_v2.fail('Too many requests',429);end if;
+ elsif op<>'presence' and not todo_v2.rate('user:'||a.id::text,180,60) then return todo_v2.fail('Too many requests',429);end if;
  if random()<0.01 then
  delete from todo_v2.rate_limits where key in (select key from todo_v2.rate_limits where window_start<now()-interval '2 days' limit 200);
  delete from todo_v2.sessions where token_hash in (select token_hash from todo_v2.sessions where expires_at<now() limit 100);
@@ -278,7 +280,32 @@ begin
  return '{}'::jsonb;
  end if;
  if op='discover' then
- return jsonb_build_object('teams',(select coalesce(jsonb_agg(x),'[]') from (select sp.id,sp.name,sp.public_join_role as "joinRole" from todo_v2.spaces sp where sp.personal_owner is null and sp.archived_at is null and sp.discoverable and not exists(select 1 from todo_v2.memberships m where m.space_id=sp.id and m.account_id=a.id) and not exists(select 1 from todo_v2.team_bans ban where ban.space_id=sp.id and ban.account_id=a.id) order by sp.name limit 100) x));
+ return jsonb_build_object('teams',(
+  select coalesce(jsonb_agg(directory_row order by directory_row.name,directory_row.id),'[]'::jsonb)
+  from (
+   select sp.id,sp.name,sp.public_join_role as "joinRole",
+    exists(select 1 from todo_v2.memberships mine where mine.space_id=sp.id and mine.account_id=a.id) as joined,
+    (select count(*) from todo_v2.memberships member_row join todo_v2.accounts member_account on member_account.id=member_row.account_id
+      where member_row.space_id=sp.id and not member_account.disabled) as "memberCount",
+    case when sp.has_avatar then '/api/public_team_avatar?spaceId='||sp.id::text else '/overspill-mark.svg' end as avatar
+   from (
+    select pub.id,pub.name,pub.public_join_role,(pub.team_avatar is not null) as has_avatar
+    from todo_v2.spaces pub where pub.personal_owner is null and pub.archived_at is null and pub.discoverable
+     and not exists(select 1 from todo_v2.team_bans ban where ban.space_id=pub.id and ban.account_id=a.id)
+    order by pub.name,pub.id limit 100
+   ) sp
+  ) directory_row
+ ));
+ end if;
+ if op='public_team_avatar' then
+ if jsonb_typeof(p->'spaceId') is distinct from 'string' or
+    p->>'spaceId' collate "C" !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+   then return todo_v2.fail('Team avatar not available',404);end if;
+ select jsonb_build_object('avatar',sp.team_avatar) into result from todo_v2.spaces sp
+ where sp.id=(p->>'spaceId')::uuid and sp.personal_owner is null and sp.archived_at is null and sp.discoverable
+  and sp.team_avatar is not null
+  and not exists(select 1 from todo_v2.team_bans ban where ban.space_id=sp.id and ban.account_id=a.id);
+ return coalesce(result,todo_v2.fail('Team avatar not available',404));
  end if;
  if op='team_create' then
  if not todo_v2.rate('team-create:'||a.id::text,5,86400) then return todo_v2.fail('Team creation limit reached',429);end if;

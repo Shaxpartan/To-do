@@ -575,3 +575,18 @@ details[open] > .ban-list-control .ban-hide{display:inline}
 #quickAdd.anchored-composer{margin:8px 0 12px}
 #quickAdd #composerError:empty{display:none}
 @media(max-width:700px){.project-task-add{width:42px;min-height:42px;margin-inline-end:25px}}
+
+:is(.workspace-settings,.teams-browser) .team-switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;min-height:56px}
+:is(.workspace-settings,.teams-browser) .team-switch-row .team-toggle-button{flex:0 0 52px;display:grid;place-items:center;width:52px;min-height:44px;padding:3px;background:transparent;border-radius:8px;cursor:pointer}
+.team-toggle-button .switch-track{position:relative;display:block;width:42px;height:25px;border:1px solid var(--border);border-radius:999px;background:var(--hover)}
+.team-toggle-button .switch-track > span{position:absolute;top:3px;left:3px;width:17px;height:17px;border-radius:999px;background:var(--muted)}
+.team-toggle-button[aria-checked="true"] .switch-track{background:var(--accent);border-color:var(--accent)}
+.team-toggle-button[aria-checked="true"] .switch-track > span{left:20px;background:var(--panel)}
+@media(prefers-reduced-motion:no-preference){.team-toggle-button .switch-track,.team-toggle-button .switch-track>span{transition:background .15s ease,left .15s ease}}
+#discoverList .public-team-row{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.public-team-identity{display:flex;align-items:center;gap:10px;min-width:0}
+.public-team-identity strong,.public-team-identity small{display:block;overflow-wrap:anywhere}
+.public-team-identity small{color:var(--muted);font-size:11px;margin-top:3px}
+.public-team-logo{display:grid;place-items:center;width:39px;height:39px;flex:0 0 39px;border-radius:10px;background:var(--accent-bg);color:var(--accent);font-weight:650;overflow:hidden}
+.public-team-logo img{display:block;width:100%;height:100%;object-fit:cover}
+.public-team-logo img[src="/overspill-mark.svg"]{padding:5px}

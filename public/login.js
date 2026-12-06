@@ -18,6 +18,16 @@ window.addEventListener("hashchange",()=>{
  if(hash.has("invite")){location.replace("/invite/#"+new URLSearchParams({invite:hash.get("invite")||""}));return}
  ingestLink();
 });
+function markInviteAuthenticated(token){
+ if(!/^[a-f0-9]{48}$/.test(token))return false;
+ const key="todo-invite-join-intent";
+ try{
+  const marker=JSON.parse(sessionStorage.getItem(key)||"null");
+  if(marker?.token!==token||!Number.isFinite(marker.expiresAt)||marker.expiresAt<=Date.now())return false;
+  sessionStorage.setItem(key,JSON.stringify({...marker,authenticated:true}));
+  return true;
+ }catch{return false}
+}
 function clearPending(k){delete pending[k];try{sessionStorage.removeItem("todo-pending-"+k)}catch{}}
 function visibleAnswer(i){
   i.type="text";i.autocomplete="off";i.spellcheck=false;
@@ -185,7 +195,7 @@ function showGuestTransfer(registration,requestedUser){
   }
   retry.onclick=upload;upload();
 }
-window.todoRecovery={initQuestions,questions,showCode,clearPending,pending,stepForm,openAuth:m=>openAuth(m)};
+window.todoRecovery={initQuestions,questions,showCode,clearPending,pending,stepForm,markInviteAuthenticated,openAuth:m=>openAuth(m)};
 let promise;
 async function config(){if(!promise)promise=(async()=>{const r=await fetch("/api/auth-config",{cache:"no-store",signal:AbortSignal.timeout(12000)}),c=await r.json();if(!r.ok||!c.sitekey)throw Error(c.error||"Security check unavailable");if(!window.turnstile)await new Promise((resolve,reject)=>{const s=document.createElement("script");s.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";s.async=true;s.onload=resolve;s.onerror=()=>{s.remove();reject(Error("Security check unavailable"))};document.head.append(s)});return c.sitekey})().catch(e=>{promise=null;throw e});return promise}
 function challenge(box,key,cb){return window.turnstile.render(box,{sitekey:key,action:"login",theme:document.documentElement.dataset.theme==="dark"?"dark":"light",size:"flexible",callback:token=>cb("Security check complete.",token),"expired-callback":()=>cb("Security check expired. Retry.",""),"error-callback":()=>{cb("Security check failed. Retry.","");return true},"timeout-callback":()=>cb("Security check timed out. Retry.","")})}

@@ -60,25 +60,33 @@ $("#joinTeamForm").onsubmit=run("#teamDialog",e=>{location.assign(link("invite",
 const TEAM_SETTINGS="#teamSettingsDialog";
 const teamPanelButtons=[...document.querySelectorAll("[data-team-panel]")];
 let discoveryRun=0;
-function paintPublicTeams(other=[]){
+function paintPublicTeams(results=null){
  const root=$("#discoverList"),s=state();root.replaceChildren();
- const joined=(s?.spaces||[]).filter(t=>!t.personal&&t.discoverable);
- for(const t of joined){
-  const item=line(root,t.name,button(t.id===s.spaceId?"Current team":"Open",async()=>{
+ const ours=(s?.spaces||[]).filter(t=>!t.personal&&t.discoverable);
+ const oursById=new Set(ours.map(t=>t.id));
+ const entries=new Map((results===null?ours.map(t=>({...t,joined:true})):results).filter(t=>t?.id&&typeof t.name==="string").map(t=>[t.id,{...t,joined:t.joined===true||oursById.has(t.id)}]));
+ for(const t of entries.values()){
+  const role=t.joinRole==="editor"?"editor":"viewer";
+  const item=document.createElement("div"),who=document.createElement("div"),logo=document.createElement("span"),labels=document.createElement("span"),name=document.createElement("strong"),detail=document.createElement("small");
+  item.className="public-team-row";who.className="public-team-identity";logo.className="public-team-logo";logo.setAttribute("aria-hidden","true");
+  const initials=t.name.trim().split(/\s+/).slice(0,2).map(w=>w[0]||"").join("").toUpperCase()||"T";
+  logo.textContent=initials;
+  if(t.avatar==="/overspill-mark.svg"||/^[a-f0-9-]{36}$/i.test(t.id)&&t.avatar==="/api/public_team_avatar?spaceId="+t.id){
+   const img=document.createElement("img");img.src=t.avatar;img.alt="";img.loading="lazy";img.decoding="async";
+   img.onerror=()=>{logo.textContent=initials};logo.replaceChildren(img);
+  }
+  name.textContent=t.name;const count=Number.isSafeInteger(t.memberCount)&&t.memberCount>=0?new Intl.NumberFormat().format(t.memberCount)+(t.memberCount===1?" member":" members"):"";
+  detail.textContent=[count,t.joined?"You’re in":role==="editor"?"Can look and edit":"Can look"].filter(Boolean).join(" · ");
+  labels.append(name,detail);who.append(logo,labels);item.append(who);root.append(item);
+  if(t.joined)item.append(button(t.id===s?.spaceId?"Current team":"Open",async()=>{
    if(t.id===space())$("#teamDialog").close();else await app().switchSpace(t.id);
   }));
-  const note=document.createElement("small");note.className="public-joined";note.textContent="You’re in";item.firstElementChild.append(note);
- }
- const known=new Set(joined.map(t=>t.id));
- for(const t of other){if(known.has(t.id))continue;
-  const joinRole=t.joinRole==="editor"?"editor":"viewer";
-  const item=line(root,t.name,button("Join",run("#teamDialog",async()=>{
-   if(!await ask("Join "+t.name+"?",joinRole==="editor"?"You’ll be able to see and change tasks.":"You’ll be able to look at tasks, but not change them.","Join team"))return;
+  else item.append(button("Join",run("#teamDialog",async()=>{
+   if(!await ask("Join "+t.name+"?",role==="editor"?"You’ll be able to see and change tasks.":"You’ll be able to look at tasks, but not change them.","Join team"))return;
    try{
-    const v=await api("discover_join",{spaceId:t.id,expectedRole:joinRole});await app().switchSpace(v.spaceId);
+    const v=await api("discover_join",{spaceId:t.id,expectedRole:role});await app().switchSpace(v.spaceId);
    }catch(e){if(e.status===409){await discover();throw Error("Who can join has changed. Check the team and try again.")}throw e}
   })));
-  const access=document.createElement("small");access.className="public-joined";access.textContent=joinRole==="editor"?"Can look and edit":"Can look";item.firstElementChild.append(access);
  }
 }
 async function discover(){
@@ -99,6 +107,7 @@ function showTeamPanel(name){
  for(const b of teamPanelButtons)b.setAttribute("aria-pressed",String(b.dataset.teamPanel===name));
  for(const section of document.querySelectorAll("[data-team-content]"))section.hidden=section.dataset.teamContent!==name;
  if(name==="discover")return discover();
+ if(name==="create"&&!$("#createTeamForm [data-pending]"))setToggle(createPublic,false);
 }
 teamPanelButtons.forEach(b=>b.onclick=()=>showTeamPanel(b.dataset.teamPanel));
 function teams(panel="discover"){open("#teamDialog");return showTeamPanel(panel)}
@@ -278,7 +287,7 @@ function teamSettings(){
  hidden("#teamDanger",!manager);$("#inviteList").replaceChildren();recentInvite=null;
  $("#teamDanger").open=false;$(".team-bans").open=false;inviteNotice("");
  if(manager){
-  const f=$("#teamSettingsForm");f.elements.name.value=s.spaceName;f.elements.discoverable.checked=!!s.discoverable;f.elements.presence.checked=!!s.presenceEnabled;paintPublicSettings(s);
+  const f=$("#teamSettingsForm");f.elements.name.value=s.spaceName;paintPublicSettings(s);paintPresence(s);
   const invite=$("#inviteForm");invite.reset();invite.elements.role.querySelector('[value="admin"]').disabled=s.role!=="owner";
   const del=$("#deleteTeamForm");del.reset();del.querySelector("button").disabled=true;txt("#deleteTeamName",s.spaceName);
   resetTeamPhoto(s);renderMembers();showSettingsPanel("general");
@@ -287,11 +296,20 @@ function teamSettings(){
 $(".team-bans").addEventListener("toggle",e=>{if(e.currentTarget.open&&$(TEAM_SETTINGS).open)void bans()});
 $("#manageTeams").onclick=()=>teams();
 $("#currentTeamSettings").onclick=teamSettings;
-$("#createTeamForm").onsubmit=run("#teamDialog",async e=>{const form=e.currentTarget,p=formData(form);p.discoverable=form.elements.discoverable.checked;const r=await api("team_create",p);form.reset();await app().switchSpace(r.spaceId)});
+const createPublic=$("#createPublicSwitch"),publicToggle=$("#publicTeamSwitch"),presenceToggle=$("#presenceSwitch");
+const toggleOn=b=>b.getAttribute("aria-checked")==="true";
+const setToggle=(b,on)=>b.setAttribute("aria-checked",String(!!on));
+createPublic.onclick=()=>setToggle(createPublic,!toggleOn(createPublic));
+$("#createTeamForm").onsubmit=run("#teamDialog",async e=>{
+ const form=e.currentTarget,p=formData(form);p.discoverable=toggleOn(createPublic);
+ createPublic.disabled=true;
+ try{const r=await api("team_create",p);form.reset();setToggle(createPublic,false);await app().switchSpace(r.spaceId)}
+ finally{createPublic.disabled=false}
+});
 const publicTeamText=on=>on?"Your team is listed under Public teams.":"Your team is hidden from Public teams.";
 const publicControls=$("#teamSettingsForm").elements,publicRole=value=>value==="editor"?"editor":"viewer";
 function paintPublicSettings(s){
- publicControls.discoverable.checked=!!s.discoverable;
+ setToggle(publicToggle,s.discoverable);
  publicControls.publicJoinRole.value=publicRole(s.publicJoinRole);
  $("#publicJoinSettings").hidden=!s.discoverable;
  txt("#publicTeamStatus",publicTeamText(!!s.discoverable));
@@ -300,7 +318,7 @@ let publicSettingsBusy=false;
 async function savePublicSettings(changed){
  if(publicSettingsBusy)return;
  const s=state(),sid=s?.spaceId,wasPublic=!!s?.discoverable,wasRole=publicRole(s?.publicJoinRole),
-       nextPublic=changed==="visibility"?publicControls.discoverable.checked:wasPublic,
+       nextPublic=changed==="visibility"?toggleOn(publicToggle):wasPublic,
        nextRole=changed==="role"?publicRole(publicControls.publicJoinRole.value):wasRole;
  if(!canManage()||!sid){if(s)paintPublicSettings(s);return}
  publicSettingsBusy=true;
@@ -308,7 +326,7 @@ async function savePublicSettings(changed){
   if(nextPublic&&nextRole==="editor"&&(!wasPublic||wasRole!=="editor")){
    if(!await ask("Let anyone who joins edit?","People who find this team can join and change its tasks. This only affects new people.","Allow editing",true)){paintPublicSettings(s);return}
   }
-  publicControls.discoverable.disabled=publicControls.publicJoinRole.disabled=true;
+  publicToggle.disabled=publicControls.publicJoinRole.disabled=true;
   txt("#publicTeamStatus","Saving…");
   const r=await api("team_settings",{spaceId:sid,...(changed==="role"?{publicJoinRole:nextRole}:{discoverable:nextPublic})});
   if(space()===sid){
@@ -320,13 +338,26 @@ async function savePublicSettings(changed){
    await app().refresh();
   }
  }catch{if(space()===sid){paintPublicSettings(s);txt("#publicTeamStatus","Didn’t save. Try again.")}}
- finally{publicSettingsBusy=false;publicControls.discoverable.disabled=publicControls.publicJoinRole.disabled=false}
+ finally{publicSettingsBusy=false;publicToggle.disabled=publicControls.publicJoinRole.disabled=false}
 }
-publicControls.discoverable.onchange=()=>void savePublicSettings("visibility");
+publicToggle.onclick=()=>{if(!publicSettingsBusy){setToggle(publicToggle,!toggleOn(publicToggle));void savePublicSettings("visibility")}};
 publicControls.publicJoinRole.onchange=()=>void savePublicSettings("role");
+function paintPresence(s){
+ setToggle(presenceToggle,s.presenceEnabled);
+ txt("#presenceTeamStatus",s.presenceEnabled?"Teammates can see who’s here.":"Who’s here is hidden.");
+}
+presenceToggle.onclick=async()=>{
+ const s=state(),sid=s?.spaceId;if(!sid||!canManage()||presenceToggle.disabled)return;
+ const next=!toggleOn(presenceToggle);setToggle(presenceToggle,next);presenceToggle.disabled=true;txt("#presenceTeamStatus","Saving…");
+ try{
+  await api("team_settings",{spaceId:sid,presence:next});
+  if(space()===sid){state().presenceEnabled=next;paintPresence(state());await app().refresh()}
+ }catch{if(space()===sid){paintPresence(s);txt("#presenceTeamStatus","Didn’t save. Try again.")}}
+ finally{presenceToggle.disabled=false}
+};
 $("#teamSettingsForm").onsubmit=run(TEAM_SETTINGS,async e=>{
  const f=e.currentTarget;if(!canManage())return;
- await api("team_settings",{spaceId:space(),name:f.elements.name.value,presence:f.elements.presence.checked});
+ await api("team_settings",{spaceId:space(),name:f.elements.name.value});
  await app().refresh();const s=state();if(s){
   txt("#currentTeamName",s.spaceName+" settings");txt("#deleteTeamName",s.spaceName);$("#deleteTeamForm").reset();$("#deleteTeamForm button").disabled=true;
  }
@@ -487,7 +518,7 @@ importForm.onsubmit=async e=>{
 };
 $("#welcomeTeams").onclick=()=>teams();$("#welcomePersonal").onclick=async()=>{const s=state();$("#welcomeDialog").close();if(s)await app().switchSpace(s.spaces.find(x=>x.personal).id)};
 let handled=false;
-function onState(s){if(!s)return;hidden("#currentTeamSettings",!!s.personal);txt("#pickedSpaceName",s.spaceName);txt("#pickedSpaceLabel",s.personal?"Workspace":"Team");txt("#teamLabel",s.personal?"":s.spaceName+" Members");if(!handled){handled=true;const pending=rec().pending;if(pending.invite){setTimeout(()=>returnToInvite(pending.invite),0)}else{try{if(sessionStorage.getItem("todo-welcome")==="1"){sessionStorage.removeItem("todo-welcome");setTimeout(()=>open("#welcomeDialog"),0)}}catch{}}}presence(s)}
+function onState(s){if(!s)return;hidden("#currentTeamSettings",!!s.personal);txt("#pickedSpaceName",s.spaceName);txt("#pickedSpaceLabel",s.personal?"Workspace":"Team");txt("#teamLabel",s.personal?"":s.spaceName+" Members");if(!handled){handled=true;const pending=rec().pending;if(pending.invite){rec().markInviteAuthenticated(pending.invite);setTimeout(()=>returnToInvite(pending.invite),0)}else{try{if(sessionStorage.getItem("todo-welcome")==="1"){sessionStorage.removeItem("todo-welcome");setTimeout(()=>open("#welcomeDialog"),0)}}catch{}}}presence(s)}
 let lastPresence=0,lastSpace="",presenceBusy=false,lastSuccess=0,presenceSignature="";
 function showPresence(s,names){
  const root=$("#presenceIndicator");if(!root)return;

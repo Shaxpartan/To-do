@@ -26,7 +26,7 @@ begin
  output:=todo_v2.dispatch('state',payload,owner_token,ip);
  if output->>'publicJoinRole' is distinct from 'viewer' then raise exception 'Default not Viewer: %',output;end if;
  output:=todo_v2.dispatch('discover','{}',entrant_token,ip);
- expected:=jsonb_build_object('id',team,'name','Public Team Test','joinRole','viewer');
+ expected:=jsonb_build_object('id',team,'name','Public Team Test','joinRole','viewer','joined',false,'memberCount',2,'avatar','/overspill-mark.svg');
  if not output->'teams' @> jsonb_build_array(expected)
   or exists(select from jsonb_array_elements(output->'teams') x where x->>'id'=private_team::text)
   or not exists(select from jsonb_array_elements(output->'teams') x where x=expected) then
@@ -49,7 +49,7 @@ begin
  output:=todo_v2.dispatch('team_settings',payload||'{"presence":true}',admin_token,ip);
  if output->>'publicJoinRole' is distinct from 'editor' then raise exception 'Unrelated change reset Editor: %',output;end if;
  output:=todo_v2.dispatch('discover','{}',next_token,ip);
- if not output->'teams' @> jsonb_build_array(expected||'{"joinRole":"editor"}') then raise exception 'Editor missing in directory: %',output;end if;
+ if not output->'teams' @> jsonb_build_array(expected||'{"joinRole":"editor","memberCount":3}') then raise exception 'Editor missing in directory: %',output;end if;
  output:=todo_v2.dispatch('discover_join',payload,next_token,ip);
  if output->>'status' is distinct from '409' then raise exception 'Legacy join grants Editor without confirming: %',output;end if;
  output:=todo_v2.dispatch('discover_join',payload||'{"expectedRole":"viewer"}',next_token,ip);
