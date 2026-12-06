@@ -1,0 +1,72 @@
+# Daymark
+
+A quiet, focused to-do and project management workspace for small teams. Built with vanilla JavaScript, Cloudflare Workers and Supabase, with no frontend dependencies or build step.
+
+## Features
+
+- Multiple shared workspaces and color-coded projects
+- Task creation, editing, deletion, status, priorities, due dates and labels
+- Assign tasks to either of two configured team members
+- Personal, today, upcoming and project views
+- List, drag-and-drop Kanban and monthly calendar views
+- Checklists, task comments, activity history and team workload
+- Completion progress bars, overdue counts, search, filters and sorting
+- Automatic background refresh every 20 seconds, manual refresh and revision-based conflict detection
+- JSON export, responsive layout, light/dark themes and keyboard shortcuts (N and /)
+- Server-side username/password login and signed, HttpOnly session cookies
+
+## Architecture
+
+The Worker serves static assets and handles authenticated API calls. Supabase stores shared workspace data with optimistic revision checks to prevent silent overwrites. Row-level security requires a separate server-only secret for database access. Both configured accounts have equal access to all workspaces; this is not a multi-tenant or role-based authorization system.
+
+## Setup guide
+
+### 1. Set up Supabase
+
+Create or select a Supabase project. Generate a high-entropy database secret and a different session signing secret using a password manager or `openssl rand -hex 32`. Compute the SHA-256 digest of the database secret (without a trailing newline):
+
+```sh
+printf %s "$DB_SECRET" | openssl dgst -sha256
+```
+
+Copy `database/schema.sql` into the SQL editor, replace every `REPLACE_WITH_SHA256_HEX` placeholder with the digest, and execute once. Do not execute this schema again on an existing installation.
+
+### 2. Configure Cloudflare Workers
+
+Import this repository into Workers & Pages as a Worker, with the repository root as the working directory. The Wrangler configuration points to the Worker entry point and static assets. No build command is necessary; use the default deploy command (`npx wrangler deploy`). Alternatively, install Wrangler locally and deploy via CLI.
+
+Set these environment variables as encrypted **secrets** in the Worker settings:
+
+| Name | Purpose |
+| --- | --- |
+| USER1 | First account username |
+| PASS1 | First account password |
+| USER2 | Second account username |
+| PASS2 | Second account password |
+| SESSION_SECRET | Independent high-entropy signing secret |
+| DB_URL | Supabase project URL |
+| DB_KEY | Supabase publishable API key |
+| DB_SECRET | Random database access secret from step 1 |
+
+Use distinct strong passwords. Never commit credentials, private deployment information, or `.dev.vars` to source control.
+
+### 3. Deploy and verify
+
+Deploy the Worker. Optionally attach a custom domain from the Worker settings. Open the deployment URL over HTTPS, sign in, create a project and a task, then sign in as the other account in a private browser window. Verify the task appears and edits persist after refreshing. Also verify that unauthenticated API requests return HTTP 401 and that direct database requests without the database secret return no rows.
+
+### Local development
+
+Run `npx wrangler dev` using a local, ignored `.dev.vars` file with the variables above. Use HTTPS for testing secure cookies, and use a separate test database to avoid changing live tasks.
+
+## Security and limitations
+
+This is a small trusted-team application. Passwords are checked only on the server and sessions expire after 24 hours. Before public production use, configure login rate limiting in Cloudflare, rotate credentials as needed, enable backups, and test the complete login/data flow. Collaboration is polling-based rather than real-time WebSocket synchronization; conflicting saves are rejected and require refreshing. There is no self-service signup or email invitation flow. Both users can edit all tasks.
+
+## Project structure
+
+```text
+public/          HTML, CSS and browser JavaScript
+src/worker.js    Authentication and database API
+database/        Supabase schema template
+wrangler.jsonc   Worker configuration
+```
