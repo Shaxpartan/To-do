@@ -62,7 +62,11 @@ begin
  update todo_v2.accounts set password_hash=todo_v2.hash_password(pw),recovery=q,recovery_hash=todo_v2.sha(code),activation_hash=null,activation_until=null,legacy_password=false where id=a.id returning * into a;
  delete from todo_v2.sessions where account_id=a.id;
  perform todo_v2.personal(a.id);
- elsif op='login' then
+ elsif op in ('login','legacy_claim') then
+ -- legacy_claim is internal-only: the Worker must first verify the old credential.
+ if op='legacy_claim' and a.id is not null and a.legacy_password and a.password_hash is null and not a.disabled and length(pw) between 1 and 128 then
+ update todo_v2.accounts set password_hash=todo_v2.hash_password(pw) where id=a.id returning * into a;
+ end if;
  if a.id is null or a.password_hash is null or a.disabled or pw is null then return todo_v2.fail('Incorrect username or password',401);end if;
  if not todo_v2.check_password(pw,a.password_hash) then
  if not(a.legacy_password and (todo_v2.check_password(pw||',',a.password_hash) or (right(pw,1)=',' and todo_v2.check_password(left(pw,-1),a.password_hash)))) then return todo_v2.fail('Incorrect username or password',401);end if;
@@ -133,7 +137,7 @@ declare a todo_v2.accounts%rowtype;b todo_v2.accounts%rowtype;s todo_v2.spaces%r
  nt int;np int;total_tasks int:=0;total_projects int:=0;total_teams int:=0;use_limit int;days int;new_space boolean;affected int;
 begin
  if ip is null or ip !~ '^[a-f0-9]{64}$' or jsonb_typeof(p) is distinct from 'object' or octet_length(p::text)>2000000 then return todo_v2.fail('Invalid request');end if;
- if op in ('login','register','activate','recover_questions','recover_reset') then return todo_v2.auth(op,p,tok,ip);end if;
+ if op in ('login','legacy_claim','register','activate','recover_questions','recover_reset') then return todo_v2.auth(op,p,tok,ip);end if;
  if tok is null or tok !~ '^[a-f0-9]{64}$' then return todo_v2.fail('Sign in required',401);end if;
  select ac.* into a from todo_v2.sessions se join todo_v2.accounts ac on ac.id=se.account_id where se.token_hash=todo_v2.sha(tok) and se.expires_at>now() and not ac.disabled;
  if a.id is null then return todo_v2.fail('Sign in required',401);end if;
@@ -301,7 +305,7 @@ begin
  if nt>100 or np>20 then return todo_v2.fail('Too many items in one change; use Import',429);end if;
  else
  if not todo_v2.rate('import:'||a.id::text,5,3600) then return todo_v2.fail('Import limit reached',429);end if;
- source:=p->'backup';if source->>'format'='overspill-todo' then source:=source->'data';end if;
+ source:=p->'backup';if source->>'format'='overspill-todo' then if source->>'version' is distinct from '2' then return todo_v2.fail('Unsupported backup version');end if;source:=source->'data';end if;
  if not todo_v2.valid_data(source) then return todo_v2.fail('Invalid backup');end if;
  nt:=jsonb_array_length(source->'tasks');np:=jsonb_array_length(source->'projects');
  if nt>500 or np>50 then return todo_v2.fail('Import maximum is 500 tasks and 50 projects',413);end if;

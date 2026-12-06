@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="#workspace">Workspace</a> · <a href="#features">Features</a> · <a href="#architecture">Architecture</a> · <a href="#setup">Setup</a> · <a href="#security">Security</a>
+  <a href="https://todo.overspill.net">Open To Do</a> · <a href="#workspace">Workspace</a> · <a href="#features">Features</a> · <a href="#architecture">Architecture</a> · <a href="#setup">Setup</a> · <a href="#security">Security</a>
 </p>
 
 # Overspill Todo
@@ -47,7 +47,9 @@ Built by Overspill with a lightweight, dependency-free frontend and a server-bac
 | Inbox, Today, Upcoming, and All tasks | Automatic shared-state refresh and conflict handling |
 | Completion tracking without hiding finished tasks | Notes, comments, checklists, and progress |
 | Threaded subtasks with independent completion and drag ordering | Subtasks follow their parent when moved between projects |
-| Inline task creation, due dates, priority and search | JSON workspace export |
+| Inline task creation, due dates, priority and search | Scoped project, workspace and account backups |
+| Private personal tasks and multiple teams | Invite links, discovery and owner/admin/editor/viewer roles |
+| Self-service registration and optimized WebP avatars | Optional team presence, enabled by default |
 
 Light, dark, and system appearance; responsive desktop and mobile layouts; branded home-screen shortcuts named To Do; keyboard shortcuts (`N` to create a task, `/` to search, and arrow keys on drag handles to reorder).
 
@@ -61,60 +63,49 @@ flowchart LR
   E[Second device] -->|Independent session| B
 ```
 
-No frontend framework or build pipeline is required. The Worker serves static assets, verifies sign-in, manages signed session cookies, and mediates workspace access. Supabase stores shared data with revision checks. Non-overlapping concurrent edits are rebased on the latest revision; conflicting edits are reported instead of silently overwritten.
+No frontend framework or build pipeline is required. The Worker serves static assets, verifies sign-in, manages opaque, database-backed session cookies, and mediates workspace access. Supabase stores shared data with revision checks. Non-overlapping concurrent edits are rebased on the latest revision; conflicting edits are reported instead of silently overwritten.
 
 ## Setup
 
 ### 1. Database
 
-Create or select a Supabase project. Generate an independent random database access secret and session signing secret (for example, with `openssl rand -hex 32`).
+Create a Supabase project with pgcrypto in the extensions schema. Run `database/v2-schema.sql`, then `database/v2-api.sql` once. Generate a random access secret (for example `openssl rand -hex 32`). Compute its SHA-256 digest and set the private configuration:
 
-Compute the SHA-256 digest of the database access secret:
-
-```sh
-printf %s "$DB_SECRET" | openssl dgst -sha256
+```sql
+insert into todo_v2.config(key,value)
+values ('db_secret_sha256','REPLACE_WITH_SHA256_HEX');
+grant execute on function public.todo_v2_api(text,jsonb,text,text) to anon;
 ```
 
-Copy `database/schema.sql` into the SQL editor and replace every `REPLACE_WITH_SHA256_HEX` placeholder with the digest. Execute once for a new installation. Do not rerun the initial schema on an existing workspace. If your Supabase project has a custom API gateway or pre-request hook, configure a narrowly scoped, secret-validated exception for the Todo table.
+If a custom API pre-request hook is installed, allow only the POST RPC path with the correct secret. Do not expose internal tables. Existing deployments require a separate migration; do not run the legacy schema over existing data.
 
 ### 2. Cloudflare
 
-Create a Worker using this repository, with the repository root as the working directory. The included Wrangler configuration defines the entry point and static asset directory. Create a managed Turnstile widget scoped to your deployment hostname.
+Create a Worker and a managed Turnstile widget scoped to your deployment hostname. Set these bindings through the dashboard or Wrangler secrets:
 
-Add these Worker environment bindings. Keep private values in encrypted secrets and out of source control.
-
-| Binding | Description |
+| Binding | Purpose |
 | --- | --- |
-| `USER1`, `PASS1` | First team account |
-| `USER2`, `PASS2` | Second team account |
-| `SESSION_SECRET` | High-entropy session signing secret |
-| `DB_URL` | Supabase project URL |
-| `DB_KEY` | Supabase publishable API key |
-| `DB_SECRET` | Database access secret matching the schema digest |
-| `TURNSTILE_SITE_KEY` | Turnstile public site key |
-| `TURNSTILE_SECRET` | Turnstile server verification secret |
+| `DB_URL`, `DB_KEY` | Supabase URL and publishable key |
+| `DB_SECRET` | Private access secret |
+| `TURNSTILE_SITE_KEY` | Public widget key |
+| `TURNSTILE_SECRET` | Server verification secret |
 
-Deploy with the Cloudflare dashboard or Wrangler:
-
-```sh
-npx wrangler deploy
-```
-
-Use HTTPS. For local development, use a separate test database and a git-ignored `.dev.vars` file, with a Turnstile configuration appropriate for local testing.
+The provided Wrangler configuration defines the API and authentication rate-limit bindings. Deploy with `npx wrangler deploy`. No fixed account credentials are required on a fresh install. Register through the UI; to designate the first platform administrator, the database operator can set `platform_admin=true` on the intended registered account after verifying its identity.
 
 ### 3. Verify
 
-Sign in, create a task, and open another browser session. Confirm that task changes persist and both sessions see the shared workspace. Check that unsigned requests to the workspace API are rejected and that invalid or absent Turnstile tokens cannot create sessions.
+Run the database storage and API tests in a test database. Register, save your recovery code, create a team, invite an independent account and verify its role. Check personal isolation, expired/revoked invitations, backups, concurrent edits and rate limits before accepting production traffic.
 
-## Security
+## Security and limits
 
-- Server-side password checks and Turnstile token, hostname and action verification.
-- Signed, Secure, HttpOnly, host-only session cookies; optional 30-day persistence.
-- Origin checks on writes and row-level database security.
-- Independent device sessions, including multiple sessions of the same account.
-- Optimistic revision checks and automatic reconciliation of non-overlapping changes.
+- Username/password accounts, mandatory 3–5 custom or template security questions, and a separate recovery code. Passwords must be 15–128 characters; passwords and normalized answers are salted and hashed.
+- Turnstile, HTTPS, host-only HttpOnly cookies, independent sessions, origin checks and private database tables.
+- Owners and admins manage teams; editors can modify tasks; viewers are read-only. Platform admins manage accounts, not unrelated personal content.
+- Teams are private unless discovery is enabled. Invite links are expiring, revocable and limited-use. Team presence is on by default, with a three-second expiry and an admin toggle.
+- Initial limits: 5 registrations/hour/IP, 60/hour globally; 5 teams/day/account, 10 owned teams, 50 team memberships, 100 members/team, 200 projects and 3,000 tasks/workspace, 1 MB workspace data, 1,000 new tasks and 100 projects/day/account, 5 imports and 10 exports/hour. Edge and account request limits apply as well.
+- Imports add copies with fresh IDs. Account backups do not contain credentials, recovery secrets, invitations or membership privileges. Avatar uploads are limited to optimized 256px WebP.
 
-This application is intended for a small, trusted team. Both configured users have full workspace access; there is no self-service registration or per-project access control. Configure appropriate rate limiting, strong passwords, credential rotation, and backups for your own deployment. Synchronization is polling-based, not WebSocket-based.
+This is a multi-team application with bounded storage and polling-based synchronization, not a certified enterprise service. Independently audit authentication and authorization, monitor usage and database performance, and configure backups before wider rollout.
 
 ## Project layout
 

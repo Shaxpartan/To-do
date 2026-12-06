@@ -39,6 +39,12 @@ function webpBytes(value){
  if(w>256||h>256)return null;i=end+(n&1);if(i>b.length)return null;
  }return image===1&&w>0&&h>0?b:null}catch{return null}
 }
+// Temporary upgrade bridge; fresh installs do not configure legacy credentials.
+function legacyMatches(p,env){
+ if(typeof p.username!=="string"||typeof p.password!=="string"||p.password.length>128)return false;
+ const equal=(a,b)=>{if(typeof a!=="string"||typeof b!=="string")return false;let diff=a.length^b.length;for(let i=0;i<Math.max(a.length,b.length);i++)diff|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);return diff===0};
+ return [[env.USER1,env.PASS1],[env.USER2,env.PASS2]].some(([n,pw])=>typeof n==="string"&&typeof pw==="string"&&pw.length>0&&n.toLowerCase()===p.username.trim().toLowerCase()&&(equal(pw,p.password)||(!pw.endsWith(",")&&equal(pw+",",p.password))));
+}
 const authOps=new Set(["login","register","activate","recover_questions","recover_reset"]);
 const postOps=new Set(["setup","profile","logout","team_create","presence","team_settings","team_leave","invite_create","invite_revoke","invite_preview","invite_join","discover_join","member_role","member_remove","admin_create","admin_disable","export","import",...authOps]);
 const getOps=new Set(["me","state","discover","invite_list","admin_list","avatar"]);
@@ -67,7 +73,7 @@ export default {async fetch(request,env){
  const proof=p["cf-turnstile-response"]||p.turnstileToken;delete p["cf-turnstile-response"];delete p.turnstileToken;
  if(!await verify(proof,request,env))return fail("Complete the security check again.",400);
  p.remember=p.remember==="on"||p.remember===true;
- const t=randomToken(),r=await rpc(op,p,t,ip,env);if(r?.error)return fail(r.error,r.status||400);
+ const t=randomToken(),r=await rpc(op==="login"&&legacyMatches(p,env)?"legacy_claim":op,p,t,ip,env);if(r?.error)return fail(r.error,r.status||400);
  if(op==="recover_questions"||op==="recover_reset")return json(r,200,op==="recover_reset"?{"Set-Cookie":clearCookie}:{});
  const cookie=cookieName+"="+t+cookieBase+(p.remember?"; Max-Age=2592000":"");
  return formLogin?redirect("/",cookie):json(r,200,{"Set-Cookie":cookie});
@@ -75,8 +81,8 @@ export default {async fetch(request,env){
  if(!isToken(token))return fail("Sign in required",401);
  if(op==="profile"&&p.avatar!==null&&!webpBytes(p.avatar))return fail("Choose a valid optimized WebP image",400);
  const r=await rpc(op,p,token,ip,env);
- if(op==="logout")return json({},200,{"Set-Cookie":clearCookie});
  if(r?.error)return fail(r.error,r.status||400);
+ if(op==="logout")return json({},200,{"Set-Cookie":clearCookie});
  if(op==="avatar"){
  const b=webpBytes(r.avatar);if(!b)return fail("Profile picture unavailable",404);
  return new Response(b,{headers:{...security,"Cache-Control":"private, max-age=900","Content-Type":"image/webp",Vary:"Cookie"}});
