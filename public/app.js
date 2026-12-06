@@ -1,4 +1,5 @@
-"use strict";
+(()=>{"use strict";if(window.__overspillAppInitialized)return;window.__overspillAppInitialized=true;
+
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const color=c=>/^#[0-9a-f]{6}$/i.test(c||"")?c:"#7976ed";
@@ -139,3 +140,5 @@ document.addEventListener("pointerup",e=>finishDrag(e,true));
 document.addEventListener("pointercancel",e=>finishDrag(e,false));
 document.addEventListener("lostpointercapture",e=>{if(drag?.pointer===e.pointerId)finishDrag(e,false)});
 document.addEventListener("keydown",async e=>{const h=e.target.closest?.("[data-drag-task]");if(!h||!["ArrowUp","ArrowDown"].includes(e.key)||busy||loading)return;e.preventDefault();const section=h.closest("[data-drop-project]"),rows=[...section.querySelectorAll("[data-task-id]")],i=rows.findIndex(r=>r.dataset.taskId===h.dataset.dragTask),j=i+(e.key==="ArrowUp"?-1:1);if(j<0||j>=rows.length)return;const taskId=h.dataset.dragTask;if(await moveTask(taskId,section.dataset.dropProject,rows[j].dataset.taskId,j>i))document.querySelectorAll("[data-drag-task]").forEach(b=>{if(b.dataset.dragTask===taskId)b.focus()})});
+
+})();
