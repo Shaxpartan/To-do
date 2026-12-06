@@ -590,3 +590,57 @@ details[open] > .ban-list-control .ban-hide{display:inline}
 .public-team-logo{display:grid;place-items:center;width:39px;height:39px;flex:0 0 39px;border-radius:10px;background:var(--accent-bg);color:var(--accent);font-weight:650;overflow:hidden}
 .public-team-logo img{display:block;width:100%;height:100%;object-fit:cover}
 .public-team-logo img[src="/overspill-mark.svg"]{padding:5px}
+
+/* Motion communicates state; scrolling, typing and periodic sync stay still. */
+:root{--todo-motion-enter:cubic-bezier(.16,1,.3,1);--todo-motion-exit:cubic-bezier(.4,0,1,1)}
+.app-boot .boot-skeleton{width:min(76vw,292px);gap:6px;margin:12px 0 0;text-align:left}
+.app-boot .boot-skeleton[hidden]{display:none}
+.boot-skeleton .skeleton-heading{height:13px}
+.boot-skeleton .skeleton-meta{height:7px;margin-bottom:2px}
+.boot-skeleton .skeleton-task{min-height:28px;gap:9px}
+.boot-skeleton .skeleton-task i{width:14px;height:14px}
+.boot-skeleton .skeleton-task b{height:8px}
+.workspace-skeleton .skeleton-task:nth-of-type(4){animation-delay:90ms}
+.workspace-skeleton .skeleton-task:nth-of-type(5){animation-delay:180ms}
+.workspace-skeleton .skeleton-task:nth-of-type(6){animation-delay:270ms}
+.workspace-skeleton .skeleton-task :is(i,b){animation-delay:inherit}
+@media (prefers-reduced-motion:no-preference){
+  #app :is(.primary,.secondary,.icon-button,nav button):not([data-drag-task]){
+    transition:scale 150ms var(--todo-motion-enter),background-color 150ms ease,color 150ms ease,border-color 150ms ease
+  }
+  #app :is(.primary,.secondary,.icon-button,nav button):not([data-drag-task]):active:not(:disabled){scale:.975}
+  dialog[open]{animation:todo-dialog-in 215ms var(--todo-motion-enter)}
+  #quickAdd:not(.hidden){animation:todo-dialog-in 180ms var(--todo-motion-enter)}
+  @keyframes todo-dialog-in{from{opacity:.75;translate:0 5px}to{opacity:1;translate:0 0}}
+}
+@media (max-width:700px){
+  #app #sidebar,#app.sidebar-collapsed #sidebar{
+    display:flex;visibility:hidden;pointer-events:none;transform:translate3d(var(--drawer-x,-100%),0,0);
+    transition:transform 190ms var(--todo-motion-exit),visibility 0s linear 190ms;
+  }
+  #app #sidebar.open{
+    visibility:visible;pointer-events:auto;transform:translate3d(var(--drawer-x,0px),0,0);
+    transition:transform 260ms var(--todo-motion-enter),visibility 0s;
+  }
+  #app.drawer-dragging #sidebar{visibility:visible;transition:none;pointer-events:none}
+  #app #sidebar+#navBackdrop{
+    display:block;position:fixed;inset:0;z-index:40;background:#0006;border-radius:0;
+    opacity:var(--drawer-opacity,0);visibility:hidden;pointer-events:none;
+    transition:opacity 190ms ease,visibility 0s linear 190ms;
+  }
+  #app #sidebar.open+#navBackdrop{
+    opacity:var(--drawer-opacity,1);visibility:visible;pointer-events:auto;transition:opacity 260ms ease,visibility 0s;
+  }
+  #app.drawer-dragging #sidebar+#navBackdrop{visibility:visible;transition:none;pointer-events:none}
+}
+
+@media (max-width:700px){
+  /* Reserve the toolbar slot before the names load or a new name is selected. */
+  .view-meta{gap:12px;min-height:44px}
+  .view-meta .assignee-filter{flex:0 0 clamp(103px,34vw,140px);min-width:0}
+  .view-meta #personFilter{
+    width:100%;min-height:44px;max-width:none;text-overflow:ellipsis;
+    padding:0 8px;color:var(--text);border:1px solid var(--border);background:var(--panel);border-radius:8px
+  }
+  .view-meta #personFilter:hover{background:var(--hover)}
+}

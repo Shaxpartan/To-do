@@ -94,21 +94,117 @@ document.addEventListener("pointerdown",e=>{if(!syncButton.contains(e.target))sy
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){syncButton.classList.remove("tip-open");if(document.activeElement===syncButton)syncButton.blur()}});
 syncButton.addEventListener("blur",()=>syncButton.classList.remove("tip-open"));
 let bootPending=true;
+const bootSkeleton=$("#workspaceLoading .workspace-skeleton").cloneNode(true);
+bootSkeleton.classList.add("boot-skeleton");
+$("#appBootRetry").before(bootSkeleton);
+const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)");
+function revealWorkspace(){
+  if(reducedMotion.matches)return;
+  for(const [i,el] of [$("#title"),$("#subtitle")].filter(el=>el.textContent).entries()){
+    el.getAnimations().filter(animation=>animation.id==="todo-heading").forEach(animation=>animation.cancel());
+    const animation=el.animate([{opacity:.48,translate:"0 3px"},{opacity:1,translate:"0 0"}],
+      {duration:205,delay:i*30,easing:"cubic-bezier(.16,1,.3,1)"});
+    animation.id="todo-heading";
+  }
+}
+function setupMobileDrawer(){
+  const app=$("#app"),sidebar=$("#sidebar"),menu=$("#menu"),backdrop=$("#navBackdrop");
+  const mobile=matchMedia("(max-width: 700px)");
+  const focusables=()=>[...sidebar.querySelectorAll('button:not(:disabled),a[href],select:not(:disabled),input:not(:disabled)')].filter(el=>el.getClientRects().length&&getComputedStyle(el).visibility==="visible");
+  let gesture=null, suppressClickUntil=0, previousOpen=false;
+  menu.setAttribute("aria-controls",sidebar.id);
+  function sync(){
+    const open=mobile.matches?sidebar.classList.contains("open"):!app.classList.contains("sidebar-collapsed");
+    menu.setAttribute("aria-expanded",String(open));
+    menu.setAttribute("aria-label",open?"Hide sidebar":"Show sidebar");
+    sidebar.setAttribute("aria-hidden",String(!open));
+    if(mobile.matches){
+      if(open&&!previousOpen&&!$("dialog[open]")){sidebar.inert=false;sidebar.querySelector("#collapseSidebar").focus({preventScroll:true})}
+      if(!open&&previousOpen&&sidebar.contains(document.activeElement)&&!$("dialog[open]"))menu.focus({preventScroll:true});
+    }
+    sidebar.inert=!open||switching;
+    previousOpen=mobile.matches&&open;
+  }
+  const observation=new MutationObserver(sync);
+  observation.observe(sidebar,{attributeFilter:["class"]});
+  observation.observe(app,{attributeFilter:["class"]});
+  const cleanup=()=>{
+    gesture=null;app.classList.remove("drawer-dragging");
+    sidebar.style.removeProperty("--drawer-x");backdrop.style.removeProperty("--drawer-opacity");
+  };
+  mobile.addEventListener("change",()=>{cleanup();sidebar.classList.remove("open");sync()});
+  sync();
+  document.addEventListener("keydown",e=>{
+    if(e.key!=="Tab"||!mobile.matches||!sidebar.classList.contains("open")||$("dialog[open]"))return;
+    const nodes=focusables(),first=nodes[0],last=nodes.at(-1);
+    if(!first)return;
+    if(!sidebar.contains(document.activeElement)||(!e.shiftKey&&document.activeElement===last)||(e.shiftKey&&document.activeElement===first)){
+      e.preventDefault();(e.shiftKey?last:first).focus({preventScroll:true});
+    }
+  });
+  document.addEventListener("touchstart",e=>{
+    suppressClickUntil=0;
+    if(gesture)cleanup();
+    if(!mobile.matches||!state||switching||drag||$("dialog[open]")||e.touches.length!==1)return;
+    const t=e.touches[0], target=e.target;
+    const open=sidebar.classList.contains("open");
+    if(target.closest("input,select,textarea,label,a[href],[contenteditable],[data-drag-task]"))return;
+    if(open&&!sidebar.contains(target)&&target!==backdrop)return;
+    // The outermost strip belongs to Android/iOS back gestures, not Todo.
+    if(!open&&(t.clientX<17||t.clientX>40||target.closest("button,[data-task-id],.track")))return;
+    gesture={id:t.identifier,x:t.clientX,y:t.clientY,start:performance.now(),open,width:sidebar.getBoundingClientRect().width,locked:false};
+  },{passive:true});
+  document.addEventListener("touchmove",e=>{
+    if(!gesture)return;
+    if(e.touches.length!==1||$("dialog[open]")||drag){cleanup();return}
+    const t=e.touches[0],g=gesture;
+    if(t.identifier!==g.id){cleanup();return}
+    const dx=t.clientX-g.x,dy=t.clientY-g.y;
+    if(!g.locked){
+      if(Math.abs(dy)>9&&Math.abs(dy)>=Math.abs(dx)*.75){cleanup();return}
+      if(Math.abs(dx)<10||Math.abs(dx)<Math.abs(dy)*1.4)return;
+      if((g.open?dx>0:dx<0)||!e.cancelable){cleanup();return}
+      g.locked=true;
+    }
+    if(e.cancelable)e.preventDefault();
+    if(reducedMotion.matches)return;
+    const position=Math.max(-g.width,Math.min(0,(g.open?0:-g.width)+dx));
+    app.classList.add("drawer-dragging");
+    sidebar.style.setProperty("--drawer-x",position+"px");
+    backdrop.style.setProperty("--drawer-opacity",String((g.width+position)/g.width));
+  },{passive:false});
+  document.addEventListener("touchend",e=>{
+    if(!gesture)return;
+    const g=gesture,t=[...e.changedTouches].find(t=>t.identifier===g.id);
+    if(t&&g.locked){
+      const distance=(t.clientX-g.x)*(g.open?-1:1);
+      if(distance>g.width*.32||(distance>32&&distance/Math.max(1,performance.now()-g.start)>.35))sidebar.classList.toggle("open",!g.open);
+      suppressClickUntil=performance.now()+350;
+    }
+    cleanup();
+  },{passive:true});
+  document.addEventListener("touchcancel",cleanup,{passive:true});
+  document.addEventListener("click",e=>{if(e.sourceCapabilities?.firesTouchEvents&&performance.now()<suppressClickUntil){e.preventDefault();e.stopImmediatePropagation()}},true);
+}
+setupMobileDrawer();
+
 function finishBoot(){bootPending=false;$("#appBoot").classList.add("hidden")}
 function bootStatus(failed){
   $("#appBootTitle").textContent=failed?"Couldn’t open Todo":"Opening Todo";
   $("#appBootStatus").textContent=failed?"Check your connection and try again.":"Checking your session…";
   $("#appBootSpinner").classList.toggle("hidden",failed);
+  bootSkeleton.hidden=failed;
   $("#appBootRetry").classList.toggle("hidden",!failed);
 }
 $("#appBootRetry").onclick=()=>{if(!loading){bootStatus(false);load()}};
 function message(text=""){ $("#notice").textContent=text;const d=$("dialog[open] .dialog-error");if(d)d.textContent=text }
 function applyState(next){
+  const reveal=bootPending||state?.spaceId!==next.spaceId;
   state=next;activeSpace=next.spaceId||null;
   try{if(activeSpace)sessionStorage.setItem("todo-space",activeSpace)}catch{}
   user=next.user;members=next.members||[];
   $("#login").classList.add("hidden");$("#app").classList.remove("hidden");$("#loginError").textContent="";
-  finishBoot();setSync("Synced");render();
+  finishBoot();setSync("Synced");render();if(reveal)revealWorkspace();
 }
 function applyAuthFailure(e){
   if(e.status!==428&&e.status!==401)return false;
@@ -279,18 +375,18 @@ projectOrderList.onclick=async e=>{
 function currentTasks(){return tasks().filter(t=>view==="all"||view==="upcoming"&&!!t.due&&t.due>today()||view==="today"&&!!t.due&&t.due<=today()||view.startsWith("p:")&&t.project===view.slice(2))}
 function filtered(list){const q=$("#search").value.trim().toLowerCase(),assignee=$("#personFilter").value;return list.filter(t=>(!assignee||t.assignee===assignee)&&(!q||[t.title,t.description,t.labels,projectFor(t)?.name,t.assignee].join(" ").toLowerCase().includes(q)))}
 function row(t){const p=projectFor(t),ck=t.checklist||[],overdue=t.due&&t.due<today()&&!done(t);let meta=[];if(p&&["today","upcoming"].includes(view))meta.push('<span><i class="project-dot" style="background:'+color(p.color)+'"></i>'+esc(p.name)+'</span>');if(t.due)meta.push('<span class="'+(overdue?"late":"")+'">'+esc(t.due===today()?"Today":t.due)+'</span>');if(t.status==="In progress")meta.push('<span>In progress</span>');const kids=childrenOf(t.id);if(kids.length)meta.push('<span>'+kids.filter(done).length+'/'+kids.length+' subtasks</span>');if(ck.length)meta.push('<span>'+ck.filter(x=>x.done).length+'/'+ck.length+' checklist</span>');return '<article data-task-id="'+esc(t.id)+'" class="task '+(done(t)?"completed":"")+'">'+((["all","inbox"].includes(view)||view.startsWith("p:"))?'<button type="button" class="drag-handle" data-drag-task="'+esc(t.id)+'" aria-label="Drag to move '+esc(t.title)+'" title="Drag to reorder; arrow keys to move"><svg width="15" height="20" viewBox="0 0 15 20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="5" r="1.4"/><circle cx="10" cy="5" r="1.4"/><circle cx="5" cy="10" r="1.4"/><circle cx="10" cy="10" r="1.4"/><circle cx="5" cy="15" r="1.4"/><circle cx="10" cy="15" r="1.4"/></svg></button>':"")+'<button class="check '+(done(t)?"checked":"")+(t.priority==="High"?" high":t.priority==="Low"?" low":"")+'" data-toggle="'+esc(t.id)+'" aria-label="'+(done(t)?"Reopen":"Complete")+' task">'+(done(t)?"✓":"")+'</button><div class="task-main"><button type="button" class="task-title" data-toggle="'+esc(t.id)+'" aria-label="'+(done(t)?"Reopen ":"Complete ")+esc(t.title)+'">'+esc(t.title)+'</button>'+(meta.length?'<div class="task-meta">'+meta.join("")+'</div>':"")+'</div>'+(t.assignee||state?.guest?avatar(t.assignee||"Guest"):"")+'<button class="icon-button subtask-add" data-subtask="'+esc(t.id)+'" title="Add subtask" aria-label="Add subtask to '+esc(t.title)+'">+</button><button class="icon-button row-action" data-edit="'+esc(t.id)+'" aria-label="Edit or delete '+esc(t.title)+'" title="Edit or delete">⋯</button></article>'}
-function render(){if(!state)return;renderProjectOrder();$("#guestSync").hidden=!(state.guest&&view==="all");$("#app").classList.toggle("notification-view",view==="inbox");$("#reminderFeed").classList.toggle("hidden",view!=="inbox");renderReminderTask();if(view.startsWith("p:")&&!projects().some(p=>"p:"+p.id===view))view="all";const project=projects().find(p=>"p:"+p.id===view),title=project?.name||({today:"Today",inbox:"Inbox",upcoming:"Upcoming",all:"All tasks"}[view]||"All tasks");$("#title").textContent=title;$("#title").classList.toggle("project-title",!!project);if(project)$("#title").style.setProperty("--project-color",color(project.color));else $("#title").style.removeProperty("--project-color");$("#crumb").textContent=title;$("#subtitle").textContent=project?.description||(view==="today"?new Date().toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"}):view==="inbox"?"Task reminders and notifications":view==="upcoming"?"Scheduled tasks":"");$("#editProject").classList.toggle("hidden",!project);$("#allCount").textContent=tasks().filter(t=>!done(t)).length;$("#todayCount").textContent=tasks().filter(t=>!done(t)&&t.due&&t.due<=today()).length;$("#upcomingCount").textContent=tasks().filter(t=>!done(t)&&t.due&&t.due>today()).length;$("#projects").innerHTML=projects().map(p=>'<button data-view="p:'+esc(p.id)+'"><i class="project-circle" style="--project-color:'+color(p.color)+'"></i><span class="project-name project-tint" style="--project-color:'+color(p.color)+'">'+esc(p.name)+'</span><small>'+tasks().filter(t=>t.project===p.id&&!done(t)).length+'</small></button>').join("");$$("[data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===view));if(state.guest){$("#pickedSpaceLabel").textContent="Team";$("#pickedSpaceName").textContent="Guest";$("#teamLabel").textContent="Guest Members"}$("#sidebarRoster").hidden=!!(state.personal&&!state.guest);$("#members").innerHTML=state.personal&&!state.guest?"":members.map(n=>'<li>'+avatar(n)+'<span title="'+esc(n)+'">'+esc(n)+(n===user?' <small>(you)</small>':"")+'</span></li>').join("")+(state.guest&&location.hostname==="todo.overspill.net"?'<li><span class="avatar" aria-hidden="true">SI<img class="avatar-photo" src="/api/guest-avatar" loading="lazy" decoding="async" alt=""></span><span>Shahed Iqbal <small>(example)</small></span></li>':"");$("#profile").innerHTML=avatarContent(user);$("#profile").title=user;const selected=$("#personFilter").value;$("#personFilter").innerHTML=options(members,selected,"Everyone");const all=currentTasks(),completed=all.filter(done).length,percent=all.length?Math.round(completed/all.length*100):0;$("#progressText").textContent=completed+" of "+all.length+" tasks completed";$("#progressValue").textContent=percent+"%";$("#progressFill").style.width=percent+"%";$(".track").setAttribute("aria-valuenow",String(percent));const list=filtered(all);const section=(name,a,p=null,drop=null)=>'<div class="task-section'+(!a.length&&view==="all"&&(!p||!writable())?' empty-drop-group':"")+'"'+(drop!==null?' data-drop-project="'+esc(drop)+'"':"")+' >'+(name?(p?'<div class="project-section-head"><h2 class="project-section-title" style="--project-color:'+color(p.color)+'"><i class="project-circle" aria-hidden="true"></i>'+esc(name)+'</h2>'+(writable()?'<button type="button" class="icon-button project-task-add" data-add-in-project="'+esc(p.id)+'" aria-label="Add task to '+esc(p.name)+'" title="Add task to '+esc(p.name)+'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>':"")+'</div>':'<h2>'+esc(name)+'</h2>'):"")+taskTree(a)+'</div>';let rows;if(view==="upcoming"){const dates=[...new Set(list.map(t=>t.due))].sort();rows=dates.map(d=>section(new Date(d+"T12:00:00").toLocaleDateString(undefined,{weekday:"long",month:"short",day:"numeric"}),list.filter(t=>t.due===d))).join("")}else if(view==="all"){const known=new Set(projects().map(p=>p.id));rows=projects().map(p=>{const items=list.filter(t=>t.project===p.id);return section(p.name,items,p,p.id)}).join("");const unassigned=list.filter(t=>!known.has(t.project));rows+=section("No project",unassigned,null,"")}else rows=section("",list,null,view==="inbox"?"":view.startsWith("p:")?view.slice(2):null);$("#app").classList.toggle("read-only",!writable());const focused=$("#quickAdd").contains(document.activeElement)?document.activeElement:null;
+function render(){if(!state)return;renderProjectOrder();$("#guestSync").hidden=!(state.guest&&view==="all");$("#app").classList.toggle("notification-view",view==="inbox");$("#reminderFeed").classList.toggle("hidden",view!=="inbox");renderReminderTask();if(view.startsWith("p:")&&!projects().some(p=>"p:"+p.id===view))view="all";const project=projects().find(p=>"p:"+p.id===view),title=project?.name||({today:"Today",inbox:"Inbox",upcoming:"Upcoming",all:"All tasks"}[view]||"All tasks");$("#title").textContent=title;$("#title").classList.toggle("project-title",!!project);if(project)$("#title").style.setProperty("--project-color",color(project.color));else $("#title").style.removeProperty("--project-color");$("#crumb").textContent=title;$("#subtitle").textContent=project?.description||(view==="today"?new Date().toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"}):view==="inbox"?"Task reminders and notifications":view==="upcoming"?"Scheduled tasks":"");$("#editProject").classList.toggle("hidden",!project);$("#allCount").textContent=tasks().filter(t=>!done(t)).length;$("#todayCount").textContent=tasks().filter(t=>!done(t)&&t.due&&t.due<=today()).length;$("#upcomingCount").textContent=tasks().filter(t=>!done(t)&&t.due&&t.due>today()).length;$("#projects").innerHTML=projects().map(p=>'<button data-view="p:'+esc(p.id)+'"><i class="project-circle" style="--project-color:'+color(p.color)+'"></i><span class="project-name project-tint" style="--project-color:'+color(p.color)+'">'+esc(p.name)+'</span><small>'+tasks().filter(t=>t.project===p.id&&!done(t)).length+'</small></button>').join("");$$("[data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===view));if(state.guest){$("#pickedSpaceLabel").textContent="Team";$("#pickedSpaceName").textContent="Guest";$("#teamLabel").textContent="Guest Members"}$("#sidebarRoster").hidden=!!(state.personal&&!state.guest);$("#members").innerHTML=state.personal&&!state.guest?"":members.map(n=>'<li>'+avatar(n)+'<span title="'+esc(n)+'">'+esc(n)+(n===user?' <small>(you)</small>':"")+'</span></li>').join("")+(state.guest&&location.hostname==="todo.overspill.net"?'<li><span class="avatar" aria-hidden="true">SI<img class="avatar-photo" src="/api/guest-avatar" loading="lazy" decoding="async" alt=""></span><span>Shahed Iqbal <small>(example)</small></span></li>':"");$("#profile").innerHTML=avatarContent(user);$("#profile").title=user;const filter=$("#personFilter"),currentMembers=[...filter.options].slice(1).map(o=>o.value);if(!filter.options.length||currentMembers.length!==members.length||currentMembers.some((name,i)=>name!==members[i]))filter.innerHTML=options(members,filter.value,"Everyone");const all=currentTasks(),completed=all.filter(done).length,percent=all.length?Math.round(completed/all.length*100):0;$("#progressText").textContent=completed+" of "+all.length+" tasks completed";$("#progressValue").textContent=percent+"%";$("#progressFill").style.width=percent+"%";$(".track").setAttribute("aria-valuenow",String(percent));const list=filtered(all);const section=(name,a,p=null,drop=null)=>'<div class="task-section'+(!a.length&&view==="all"&&(!p||!writable())?' empty-drop-group':"")+'"'+(drop!==null?' data-drop-project="'+esc(drop)+'"':"")+' >'+(name?(p?'<div class="project-section-head"><h2 class="project-section-title" style="--project-color:'+color(p.color)+'"><i class="project-circle" aria-hidden="true"></i>'+esc(name)+'</h2>'+(writable()?'<button type="button" class="icon-button project-task-add" data-add-in-project="'+esc(p.id)+'" aria-label="Add task to '+esc(p.name)+'" title="Add task to '+esc(p.name)+'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>':"")+'</div>':'<h2>'+esc(name)+'</h2>'):"")+taskTree(a)+'</div>';let rows;if(view==="upcoming"){const dates=[...new Set(list.map(t=>t.due))].sort();rows=dates.map(d=>section(new Date(d+"T12:00:00").toLocaleDateString(undefined,{weekday:"long",month:"short",day:"numeric"}),list.filter(t=>t.due===d))).join("")}else if(view==="all"){const known=new Set(projects().map(p=>p.id));rows=projects().map(p=>{const items=list.filter(t=>t.project===p.id);return section(p.name,items,p,p.id)}).join("");const unassigned=list.filter(t=>!known.has(t.project));rows+=section("No project",unassigned,null,"")}else rows=section("",list,null,view==="inbox"?"":view.startsWith("p:")?view.slice(2):null);$("#app").classList.toggle("read-only",!writable());const focused=$("#quickAdd").contains(document.activeElement)?document.activeElement:null;
 dockComposer(false);$("#content").innerHTML=(list.length||view==="all"&&projects().length&&writable())?rows:'<div class="empty"><span class="empty-mark">✓</span><h2>'+((($("#search").value||$("#personFilter").value))?"No matching tasks":"You’re all caught up")+'</h2><p>'+((($("#search").value||$("#personFilter").value))?"Try another search or assignee.":"Add a task to get started.")+'</p></div>';dockComposer(true);if(focused?.getClientRects().length)focused.focus({preventScroll:true});$$('[data-toggle]').forEach(b=>b.disabled=!writable());window.todoReminders?.render(state);if(!state.guest)window.todoAccount?.onState(state)}
 function navigateTaskView(next){
- view=next;window.scrollTo(0,0);hideComposer();$("#searchPanel").classList.add("hidden");
- $("#search").value="";$("#personFilter").value="";$("#sidebar").classList.remove("open");render();
+ const changed=view!==next;view=next;window.scrollTo(0,0);hideComposer();$("#searchPanel").classList.add("hidden");
+ $("#search").value="";$("#personFilter").value="";$("#sidebar").classList.remove("open");render();if(changed)revealWorkspace();
 }
 function openAllTasks(){if(state){navigateTaskView("all");$("#title").focus({preventScroll:true})}}
 function openInbox(shouldFocus=true){
   if(!state)return;
   const changed=view!=="inbox";if(shouldFocus)inboxTaskId=null;view="inbox";$("#sidebar").classList.remove("open");hideComposer();
   $("#searchPanel").classList.add("hidden");$("#search").value="";$("#personFilter").value="";render();
-  if(changed)window.scrollTo(0,0);
+  if(changed){window.scrollTo(0,0);revealWorkspace()}
   if(shouldFocus)$("#title").focus({preventScroll:true});
 }
 function renderReminderTask(){
@@ -361,7 +457,52 @@ function hideComposer(restoreFocus=false){
 }
 function showSearch(){if(view==="inbox"){view="all";render()}$("#searchPanel").classList.remove("hidden");$("#search").focus()}$("#sidebarAdd").onclick=()=>{$("#sidebar").classList.remove("open");showComposer()};$("#openComposer").onclick=()=>showComposer();$("#cancelAdd").onclick=()=>{if(!busy)hideComposer(true)};$("#sidebarSearch").onclick=()=>{$("#sidebar").classList.remove("open");showSearch()};$("#closeSearch").onclick=()=>{$("#search").value="";$("#searchPanel").classList.add("hidden");render()};$("#collapseSidebar").onclick=()=>{if(innerWidth<=700)$("#sidebar").classList.remove("open");else $("#app").classList.add("sidebar-collapsed")};$("#newProject").onclick=()=>openProject();$("#editProject").onclick=()=>openProject(projects().find(p=>"p:"+p.id===view));$("#refresh").onclick=()=>load();$("#navBackdrop").onclick=()=>$("#sidebar").classList.remove("open");document.addEventListener("keydown",e=>{if(e.key==="Escape")$("#sidebar").classList.remove("open")});$("#menu").onclick=()=>{if(innerWidth<=700)$("#sidebar").classList.toggle("open");else $("#app").classList.toggle("sidebar-collapsed")};$("#search").oninput=render;$("#personFilter").onchange=render;
 $("#quickAdd").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget,title=f.elements.title.value.trim();if(!title||busy)return;const b=f.querySelector('button[type="submit"]');b.disabled=true;$("#cancelAdd").disabled=true;$("#composerError").textContent="";try{const parent=subtaskParent?tasks().find(t=>t.id===subtaskParent):null;if(subtaskParent&&!parent){$("#composerError").textContent="That parent task no longer exists.";return}const t={id:id(),title,parentId:parent?.id||null,description:f.elements.description.value.trim(),project:parent?parent.project||"":f.elements.project.value,assignee:f.elements.assignee.value,status:"To do",priority:"Medium",due:f.elements.due.value,labels:"",checklist:[],comments:[],created:new Date().toISOString()};if(await change(d=>{if(t.parentId)d.tasks.push(t);else d.tasks.unshift(t)},"created "+title)){hideComposer(true)}else{$("#composerError").textContent=$("#notice").textContent||"Couldn’t save the task. Try again."}}finally{b.disabled=false;$("#cancelAdd").disabled=false}});
-document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b){const row=e.target.closest("[data-task-id]");if(row&&!e.target.closest("a,input,textarea,select,label")&&getSelection()?.type!=="Range")void toggleTask(row.dataset.taskId);return}const d=b.dataset;if(d.close)$("#"+d.close).close();if(d.view==="inbox"){openInbox()}else if(d.view)navigateTaskView(d.view);if(d.addInProject!==undefined)showComposer(null,d.addInProject);if(d.subtask)showComposer(tasks().find(t=>t.id===d.subtask));if(d.edit)openTask(tasks().find(t=>t.id===d.edit));if(d.toggle)void toggleTask(d.toggle,b)});
+// Coordinate-only clicks can land on another task after an assignee picker changes
+// the list, an async refresh, or a scroll. A tap must begin and end on the same
+// still-connected row and control. Keyboard or assistive clicks on the named
+// task buttons remain supported without a pointer.
+function taskTarget(el){
+ const row=el?.closest?.("[data-task-id]");
+ if(!row)return null;
+ const button=el.closest("button");
+ if(button)return button.hasAttribute("data-toggle")?{row,button}:null;
+ return el.closest("a,input,textarea,select,label,[contenteditable]")?null:{row,button:null};
+}
+let taskPress=null;
+document.addEventListener("pointerdown",e=>{
+ const target=e.isPrimary&&e.button===0&&taskTarget(e.target);
+ taskPress=target?{...target,pointer:e.pointerId,x:e.clientX,y:e.clientY,released:false}:null;
+},true);
+document.addEventListener("pointermove",e=>{
+ if(taskPress&&e.pointerId===taskPress.pointer&&Math.hypot(e.clientX-taskPress.x,e.clientY-taskPress.y)>9)taskPress=null;
+},true);
+document.addEventListener("pointercancel",()=>{taskPress=null},true);
+document.addEventListener("scroll",()=>{taskPress=null},true);
+document.addEventListener("pointerup",e=>{
+ if(!taskPress||e.pointerId!==taskPress.pointer)return;
+ const end=taskTarget(document.elementFromPoint(e.clientX,e.clientY));
+ if(taskPress.row.isConnected&&end?.row===taskPress.row&&end.button===taskPress.button&&Math.hypot(e.clientX-taskPress.x,e.clientY-taskPress.y)<=9)
+   taskPress.released=true;
+ else taskPress=null;
+},true);
+document.addEventListener("change",e=>{if(e.target.matches('#personFilter,select[name="assignee"]'))taskPress=null},true);
+document.addEventListener("click",e=>{
+ const start=taskPress;taskPress=null;
+ const b=e.target.closest("button"),target=taskTarget(e.target);
+ if(target){
+   const keyboard=!!target.button&&e.detail===0&&!e.pointerType;
+   const tap=start?.released&&start.row===target.row&&start.button===target.button;
+   if((keyboard||tap)&&getSelection()?.type!=="Range")void toggleTask(target.row.dataset.taskId,target.button);
+   return;
+ }
+ if(!b)return;
+ const d=b.dataset;
+ if(d.close)$("#"+d.close).close();
+ if(d.view==="inbox")openInbox();else if(d.view)navigateTaskView(d.view);
+ if(d.addInProject!==undefined)showComposer(null,d.addInProject);
+ if(d.subtask)showComposer(tasks().find(t=>t.id===d.subtask));
+ if(d.edit)openTask(tasks().find(t=>t.id===d.edit));
+});
 $("#taskForm").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget,a=Object.fromEntries(new FormData(f)),old=tasks().find(t=>t.id===editing),checks=$$("[data-checklist]");if(!writable()||!old||!a.title?.trim())return;const t={...old,title:a.title.trim(),description:a.description,project:a.project,assignee:a.assignee,due:a.due,status:a.status,priority:a.priority,labels:a.labels,checklist:a.checklist.split("\n").map(x=>x.trim()).filter(Boolean).map(title=>{const i=(old.checklist||[]).findIndex(x=>x.title===title);return {title,done:i>=0&&!!checks[i]?.checked}}),comments:[...(old.comments||[])]};if(a.comment.trim())t.comments.push({user,text:a.comment.trim(),time:new Date().toISOString()});const b=f.querySelector(".primary");b.disabled=true;try{if(await change(data=>{const nextProject=t.parentId?(data.tasks.find(x=>x.id===t.parentId)?.project||""):t.project;t.project=nextProject;const ids=new Set(descendants(t.id,data.tasks).map(x=>x.id));data.tasks=data.tasks.map(x=>x.id===t.id?t:ids.has(x.id)?{...x,project:nextProject}:x)},"updated "+t.title))$("#taskDialog").close()}finally{b.disabled=false}});
 $("#deleteTask").onclick=async()=>{const t=tasks().find(x=>x.id===editing);const space=state?.spaceId;if(!t||!await window.todoConfirm({title:"Delete task?",message:childrenOf(t.id).length?"“"+t.title+"” will be deleted. Its subtasks will be kept.":"“"+t.title+"” will be permanently deleted.",confirmLabel:"Delete task",danger:true})||state?.spaceId!==space||editing!==t.id)return;if(await change(d=>{d.tasks=d.tasks.filter(x=>x.id!==t.id).map(x=>x.parentId===t.id?{...x,parentId:t.parentId||null}:x)},"deleted "+t.title))$("#taskDialog").close()};
 $("#projectForm").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget,a=Object.fromEntries(new FormData(f)),name=a.name.trim(),key=projectEditing||id(),existing=!!projectEditing;if(!name)return;const b=$("#saveProject");b.disabled=true;try{if(await change(d=>{const fields={name,description:a.description,color:color(a.color)};if(existing){const p=d.projects.find(x=>x.id===key);if(!p)throw Error("Project no longer exists");Object.assign(p,fields)}else d.projects.push({id:key,workspace:d.workspaces[0]?.id||"w1",...fields})},(existing?"updated project ":"created project ")+name)){view="p:"+key;$("#projectDialog").close();render()}}finally{b.disabled=false}});
