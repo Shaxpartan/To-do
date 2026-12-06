@@ -46,9 +46,10 @@ Built by Overspill with a lightweight, dependency-free frontend and a server-bac
 | Drag to reorder or move tasks between projects | Independent sessions on multiple devices |
 | Inbox, Today, Upcoming, and All tasks | Automatic shared-state refresh and conflict handling |
 | Completion tracking without hiding finished tasks | Notes, comments, checklists, and progress |
+| Threaded, nested subtasks with independent completion | Subtasks follow their parent when moved between projects |
 | Inline task creation, due dates, priority and search | JSON workspace export |
 
-Light, dark, and system appearance; responsive desktop and mobile layouts; keyboard shortcuts (`N` to create a task, `/` to search, and arrow keys on drag handles to reorder).
+Light, dark, and system appearance; responsive desktop and mobile layouts; branded home-screen shortcuts named To Do; keyboard shortcuts (`N` to create a task, `/` to search, and arrow keys on drag handles to reorder).
 
 ## Architecture
 
