@@ -30,7 +30,7 @@ A self-hosted task manager with a private space for personal work and separate s
 
 ### Guest and accounts
 
-- **Continue as guest** starts immediately, with no account or recovery questions. First Flight and Weekend Reset come with a few editable tasks and subtasks. Guest tasks and projects stay in that browser; guests can't create or join teams.
+- **Continue as guest** starts immediately, with no account or recovery questions. First Flight and Weekend Reset come with editable tasks and subtasks, with six of the ten already checked off. Guest tasks and projects stay in that browser; guests can't create or join teams.
 - Create a new account to bring guest tasks and projects into its private **Personal** space. Signing in to an existing account doesn't import guest data. Guest data isn't synced and can be lost if browser storage is cleared.
 - Register with a username and a password of 8–128 characters. New usernames must contain at least three letters; letters, digits, and internal spaces are allowed, up to 15 characters. Set three recovery questions, with room for two optional ones. Copy or download the one-time recovery code as a text file and keep it somewhere private.
 - Manage your profile picture, appearance, and password and recovery settings separately from team settings.
@@ -44,7 +44,7 @@ A self-hosted task manager with a private space for personal work and separate s
 
 ### Inbox reminders and sync
 
-- The notification bell shows unread due-date reminders. Open the preview, see all notifications, or jump straight to the task or subtask. Todo doesn't send email or push reminders.
+- Inbox is the notification feed. The top-bar bell shows unread reminders and previews them. Open Inbox for the full list, or jump straight to a task or subtask. Tasks without a project are in All tasks. Todo doesn't send email or push reminders.
 - On refresh, Todo checks your session before deciding whether to show sign-in. Hover, focus, or tap the sync icon for an explanation of its status.
 
 ## Team permissions
