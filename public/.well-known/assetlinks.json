@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "net.overspill.todo",
+      "sha256_cert_fingerprints": [
+        "AA:B7:B9:5F:FB:A2:F9:43:81:88:89:50:84:32:6A:71:81:34:F4:A4:D7:4D:62:9E:BD:4E:A3:D0:10:14:84:F0"
+      ]
+    }
+  }
+]
