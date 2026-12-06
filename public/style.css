@@ -522,3 +522,29 @@ details[open]>.disclosure-button .when-open{display:inline}
 .backup-panel .import-target select{width:100%;min-width:0}
 .backup-panel #importFileStatus:empty,.backup-panel [hidden]{display:none!important}
 .backup-panel #importDestination,.backup-panel #importFileStatus{overflow-wrap:anywhere;margin:0}
+
+.project-heading-actions{display:flex;align-items:center;gap:3px}
+.project-heading-actions #projectOrderSidebar{min-width:38px;min-height:36px}
+.all-project-tools{display:flex;justify-content:flex-end}
+.all-project-tools:has(button.hidden){display:none}
+#projectOrderAll{min-width:40px;min-height:34px;margin-bottom:5px}
+#projectOrderDialog{width:min(420px,calc(100% - 24px));max-height:85dvh;overflow:auto}
+.project-order-note,#projectOrderStatus{font-size:13px}
+#projectOrderList{list-style:none;display:grid;padding:0;margin:12px 0}
+#projectOrderList li{display:flex;align-items:center;gap:9px;border-bottom:1px solid var(--line);padding:3px 0}
+#projectOrderList li>span{flex:1;min-width:0;overflow-wrap:anywhere}
+#projectOrderList li>div{display:flex;gap:2px;flex:none}
+#projectOrderList button{width:40px;min-height:42px}
+#projectOrderList button:disabled{cursor:default;opacity:.32}
+#projectOrderStatus:not(:empty){margin:0 0 8px}
+
+/* Moderation disclosure aligns with other full-width settings actions. */
+.workspace-settings .team-bans{margin-top:10px}
+.workspace-settings details > .ban-list-control{display:flex;align-items:center;gap:10px;padding:7px 11px;min-height:48px;width:100%;list-style:none;cursor:pointer;border:1px solid var(--border);border-radius:8px;color:var(--text);font-weight:650;font-size:14px;background:transparent}
+.ban-list-control::-webkit-details-marker{display:none}
+.workspace-settings details > .ban-list-control:hover,.workspace-settings details[open] > .ban-list-control{background:var(--hover)}
+.ban-list-icon{display:grid;place-items:center;flex:none;width:26px;height:26px;color:var(--muted)}
+.ban-list-state{margin-left:auto;color:var(--muted);font-size:12px;font-weight:500}
+.ban-list-control .ban-hide,details[open] > .ban-list-control .ban-show{display:none}
+details[open] > .ban-list-control .ban-hide{display:inline}
+.team-danger-control .ban-list-icon{color:var(--red)}
