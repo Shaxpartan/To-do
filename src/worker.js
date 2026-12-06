@@ -20,7 +20,14 @@ export default {async fetch(request,env) {
     if(request.method!=="GET" && request.headers.get("Origin")!==url.origin) return json({error:"Invalid origin"},403);
     const names=[env.USER1,env.USER2];
     if(path==="/api/login" && request.method==="POST"){
-      const a=await request.json(), user=names.find((n,i)=>equal(n,a.username)&&equal(i?env.PASS2:env.PASS1,a.password));
+      const a=await request.json();
+      // Preserve compatibility with credentials copied from comma-delimited setup notes.
+      // An explicitly configured trailing comma remains part of the password.
+      const user=names.find((n,i)=>{
+        const password=i?env.PASS2:env.PASS1;
+        return equal(n,typeof a.username==="string"?a.username.trim():a.username)
+          && (equal(password,a.password)||(!password.endsWith(",")&&equal(password+",",a.password)));
+      });
       if(!user) return json({error:"Invalid credentials"},401);
       const t=encodeURIComponent(user)+"."+String(Date.now()+86400000);
       return json({user},200,{"Set-Cookie":"todo_session="+t+"."+await sign(t,env)+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=86400"});
