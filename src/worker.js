@@ -1,40 +1,86 @@
 const enc=new TextEncoder();
-const equal=(a,b)=>{if(typeof a!=="string"||typeof b!=="string"||a.length!==b.length)return false;let x=0;for(let i=0;i<a.length;i++)x|=a.charCodeAt(i)^b.charCodeAt(i);return x===0};
-async function sign(value,env){const key=await crypto.subtle.importKey("raw",enc.encode(env.SESSION_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);return Array.from(new Uint8Array(await crypto.subtle.sign("HMAC",key,enc.encode(value))),x=>x.toString(16).padStart(2,"0")).join("")}
-const security={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"same-origin"};
-const csp="default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://challenges.cloudflare.com; img-src 'self' data: https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
+const security={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
+const csp="default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://challenges.cloudflare.com; img-src 'self' data: blob: https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
 const json=(v,status=200,headers={})=>Response.json(v,{status,headers:{...security,...headers}});
-const redirect=(location,cookie)=>new Response(null,{status:303,headers:{...security,Location:location,...(cookie?{"Set-Cookie":cookie}:{})}});
-const cookieBase="; Path=/; HttpOnly; Secure; SameSite=Lax";
-const sessionName="__Host-todo_session";
-async function readSession(request,env,names){try{const cookies=Object.fromEntries((request.headers.get("Cookie")||"").split(";").map(x=>x.trim()).filter(x=>x.includes("=")).map(x=>{const i=x.indexOf("=");return [x.slice(0,i),x.slice(i+1)]}));const token=cookies[sessionName]||cookies.todo_session||"";const parts=token.split("."),signature=parts.pop(),payload=parts.join(".");const fields=payload.split(".");const user=decodeURIComponent(fields[0]||""),expiry=Number(fields[1]);if(!names.includes(user)||!Number.isFinite(expiry)||expiry<=Date.now()||!equal(signature,await sign(payload,env)))return null;return user}catch{return null}}
-async function verifyTurnstile(token,request,env){if(typeof token!=="string"||!token||token.length>2048)return false;const body=new URLSearchParams({secret:env.TURNSTILE_SECRET,response:token});const ip=request.headers.get("CF-Connecting-IP");if(ip)body.set("remoteip",ip);const r=await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify",{method:"POST",body,signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error("Verification unavailable");const v=await r.json();return v.success===true&&v.hostname===new URL(request.url).hostname&&v.action==="login"}
-async function db(env,method="GET",revision=0,data){const url=env.DB_URL+"/rest/v1/overspill_todo_workspace?id=eq.1"+(method==="PATCH"?"&revision=eq."+revision:"")+"&select=revision,data";const r=await fetch(url,{method,headers:{apikey:env.DB_KEY,"x-todo-db-secret":env.DB_SECRET,"Content-Type":"application/json",Prefer:"return=representation"},body:method==="PATCH"?JSON.stringify({revision:revision+1,data,updated_at:new Date().toISOString()}):undefined});if(!r.ok){console.error("Workspace database HTTP status",r.status);throw Error("Database request failed")}return (await r.json())[0]}
+const cookieName="__Host-todo_session",cookieBase="; Path=/; HttpOnly; Secure; SameSite=Lax";
+const clearCookie=cookieName+"="+cookieBase+"; Max-Age=0";
+const hex=bytes=>Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,"0")).join("");
+const randomToken=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
+const readCookie=request=>(request.headers.get("Cookie")||"").split(";").map(v=>v.trim()).find(v=>v.startsWith(cookieName+"="))?.slice(cookieName.length+1)||"";
+const isToken=t=>/^[a-f0-9]{64}$/.test(t||"");
+async function ipKey(ip,env){const key=await crypto.subtle.importKey("raw",enc.encode(env.DB_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);return hex(await crypto.subtle.sign("HMAC",key,enc.encode(ip)))}
+async function readBody(req,limit){
+ const len=Number(req.headers.get("Content-Length")||0);if(len>limit)throw Object.assign(Error("Request too large"),{status:413});
+ const reader=req.body?.getReader();if(!reader)return "";let size=0,chunks=[];
+ try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();throw Object.assign(Error("Request too large"),{status:413})}chunks.push(value)}}finally{reader.releaseLock()}
+ const bytes=new Uint8Array(size);let off=0;for(const v of chunks){bytes.set(v,off);off+=v.length}return new TextDecoder("utf-8",{fatal:true}).decode(bytes);
+}
+async function verify(token,req,env){
+ if(typeof token!=="string"||!token||token.length>2048)return false;
+ const body=new URLSearchParams({secret:env.TURNSTILE_SECRET,response:token});
+ const ip=req.headers.get("CF-Connecting-IP");if(ip)body.set("remoteip",ip);
+ const r=await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify",{method:"POST",body,signal:AbortSignal.timeout(10000)});
+ if(!r.ok)throw Error("Verification unavailable");const v=await r.json();return v.success===true&&v.hostname===new URL(req.url).hostname&&v.action==="login";
+}
+async function rpc(op,p,token,ip,env){
+ const r=await fetch(env.DB_URL.replace(/\/$/,"")+"/rest/v1/rpc/todo_v2_api",{method:"POST",headers:{apikey:env.DB_KEY,"x-todo-db-secret":env.DB_SECRET,"Content-Type":"application/json"},body:JSON.stringify({op,p,session_token:token,ip_key:ip}),signal:AbortSignal.timeout(20000)});
+ if(!r.ok){console.error("Todo database HTTP",r.status);throw Error("Database unavailable")}
+ return r.json();
+}
+function webpBytes(value){
+ if(typeof value!=="string"||value.length>90000||!/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(value))return null;
+ try{const b=Uint8Array.from(atob(value.slice(23)),c=>c.charCodeAt(0)),v=new DataView(b.buffer);
+ const ascii=(i,n)=>String.fromCharCode(...b.slice(i,i+n));if(b.length<25||b.length>65536||ascii(0,4)!=="RIFF"||ascii(8,4)!=="WEBP"||v.getUint32(4,true)+8!==b.length)return null;
+ let image=0,w=0,h=0;for(let i=12;i+8<=b.length;){const type=ascii(i,4),n=v.getUint32(i+4,true),o=i+8,end=o+n;if(end>b.length)return null;
+ if(type==="VP8X"){if(n!==10||(b[o]&0x3e)!==0&&(b[o]&0x3e)!==0x10)return null;w=1+b[o+4]+(b[o+5]<<8)+(b[o+6]<<16);h=1+b[o+7]+(b[o+8]<<8)+(b[o+9]<<16);if(w>256||h>256)return null}
+ else if(type==="VP8 "){if(n<10||b[o+3]!==157||b[o+4]!==1||b[o+5]!==42)return null;w=v.getUint16(o+6,true)&0x3fff;h=v.getUint16(o+8,true)&0x3fff;image++}
+ else if(type==="VP8L"){if(n<5||b[o]!==47)return null;const bits=v.getUint32(o+1,true);w=1+(bits&0x3fff);h=1+((bits>>>14)&0x3fff);image++}
+ else if(type!=="ALPH")return null;
+ if(w>256||h>256)return null;i=end+(n&1);if(i>b.length)return null;
+ }return image===1&&w>0&&h>0?b:null}catch{return null}
+}
+const authOps=new Set(["login","register","activate","recover_questions","recover_reset"]);
+const postOps=new Set(["setup","profile","logout","team_create","team_settings","team_leave","invite_create","invite_revoke","invite_preview","invite_join","discover_join","member_role","member_remove","admin_create","admin_disable","export","import",...authOps]);
+const getOps=new Set(["me","state","discover","invite_list","admin_list","avatar"]);
 export default {async fetch(request,env){
- const url=new URL(request.url),path=url.pathname,formLogin=path==="/api/login"&&request.method==="POST"&&!request.headers.get("Content-Type")?.includes("application/json");
- const fail=(code,message,status)=>formLogin?redirect("/?login_error="+code):json({error:message},status);
+ const url=new URL(request.url),path=url.pathname,method=request.method,formLogin=path==="/api/login"&&method==="POST"&&request.headers.get("Content-Type")?.includes("application/x-www-form-urlencoded");
+ const redirect=(target,cookie)=>new Response(null,{status:303,headers:{...security,Location:target,...(cookie?{"Set-Cookie":cookie}:{})}});
+ const fail=(msg,status=400)=>formLogin?redirect("/?login_error="+(status===429?"rate":status===401?"credentials":status===403?"origin":status===503?"unavailable":"verification")):json({error:msg},status,status===429?{"Retry-After":"60"}:{});
  try{
-  if(!path.startsWith("/api/")){const asset=await env.ASSETS.fetch(request);const headers=new Headers(asset.headers);for(const [k,v] of Object.entries(security))headers.set(k,v);headers.set("Content-Security-Policy",csp);const body=headers.get("Content-Type")?.includes("text/html")?(await asset.text()).replaceAll('content="/social-preview.png"','content="'+new URL("/social-preview.png",url.origin).href+'"'):asset.body;return new Response(body,{status:asset.status,statusText:asset.statusText,headers})}
-  if(path==="/api/auth-config"&&request.method==="GET"){return env.TURNSTILE_SITE_KEY&&env.TURNSTILE_SECRET?json({sitekey:env.TURNSTILE_SITE_KEY}):json({error:"Verification is temporarily unavailable."},503)}
-  if(!["USER1","USER2","PASS1","PASS2","SESSION_SECRET","DB_URL","DB_KEY","DB_SECRET"].every(k=>env[k]))return fail("unavailable","Server configuration incomplete",503);
-  if(!["GET","HEAD"].includes(request.method)&&request.headers.get("Origin")!==url.origin)return fail("origin","Refresh the page and try again.",403);
-  const names=[env.USER1,env.USER2];
-  if(path==="/api/login"&&request.method==="POST"){
-   if(!env.TURNSTILE_SECRET||!env.TURNSTILE_SITE_KEY)return fail("unavailable","Verification is unavailable.",503);
-   const a=formLogin?Object.fromEntries(await request.formData()):await request.json();
-   if(!await verifyTurnstile(a["cf-turnstile-response"]||a.turnstileToken,request,env))return fail("verification","Please complete the security check again.",400);
-   const user=names.find((n,i)=>{const password=i?env.PASS2:env.PASS1;return equal(n,typeof a.username==="string"?a.username.trim():a.username)&&(equal(password,a.password)||(!password.endsWith(",")&&equal(password+",",a.password)))});
-   if(!user)return fail("credentials","Incorrect username or password.",401);
-   const remember=a.remember==="on"||a.remember===true,seconds=remember?30*86400:86400;
-   const payload=encodeURIComponent(user)+"."+String(Date.now()+seconds*1000)+"."+crypto.randomUUID();
-   const cookie=sessionName+"="+payload+"."+await sign(payload,env)+cookieBase+(remember?"; Max-Age="+seconds:"");
-   return formLogin?redirect("/",cookie):json({user},200,{"Set-Cookie":cookie});
-  }
-  if(path==="/api/logout"&&request.method==="POST"){const headers=new Headers(security);headers.append("Set-Cookie",sessionName+"="+cookieBase+"; Max-Age=0");headers.append("Set-Cookie","todo_session="+cookieBase+"; Max-Age=0");return Response.json({}, {headers})}
-  const user=await readSession(request,env,names);
-  if(!user)return json({error:"Sign in required"},401);
-  if(path==="/api/state"&&request.method==="GET"){const state=await db(env);return state?json({...state,user,members:names}):json({error:"Workspace not initialized"},503)}
-  if(path==="/api/state"&&request.method==="PUT"){const a=await request.json();if(!Number.isSafeInteger(a.revision)||!a.data||!["tasks","projects","workspaces","activity"].every(k=>Array.isArray(a.data[k]))||JSON.stringify(a.data).length>1000000)return json({error:"Invalid workspace"},400);const state=await db(env,"PATCH",a.revision,a.data);return state?json(state):json({error:"Workspace changed. Refresh before retrying."},409)}
-  return json({error:"Not found"},404);
- }catch(e){console.error("Request failed",path,e?.name||"Error");return fail("unavailable","Service unavailable. Please try again.",503)}
+ if(!path.startsWith("/api/")){const asset=await env.ASSETS.fetch(request);const headers=new Headers(asset.headers);for(const [k,v] of Object.entries(security))headers.set(k,v);headers.set("Content-Security-Policy",csp);const body=headers.get("Content-Type")?.includes("text/html")?(await asset.text()).replaceAll('content="/social-preview.png"','content="'+new URL("/social-preview.png",url.origin).href+'"'):asset.body;return new Response(body,{status:asset.status,statusText:asset.statusText,headers})}
+ if(!["DB_URL","DB_KEY","DB_SECRET","TURNSTILE_SITE_KEY","TURNSTILE_SECRET","API_LIMIT","AUTH_LIMIT"].every(k=>env[k]))return fail("Service configuration incomplete",503);
+ const rawIp=request.headers.get("CF-Connecting-IP")||"unknown";const ip=await ipKey(rawIp,env);
+ const token=readCookie(request);if(!(await env.API_LIMIT.limit({key:ip})).success)return fail("Too many requests",429);
+ if(path==="/api/auth-config"&&method==="GET")return json({sitekey:env.TURNSTILE_SITE_KEY});
+ if(method!=="GET"&&request.headers.get("Origin")!==url.origin)return fail("Refresh the page and try again.",403);
+ let op=path.slice(5),p={};
+ if(op==="state"&&method==="PUT")op="state_put";
+ if(method==="GET"&&getOps.has(op)){for(const key of ["spaceId","accountId","after","v"])if(url.searchParams.has(key))p[key]=url.searchParams.get(key)}
+ else if((method==="POST"&&postOps.has(op))||(method==="PUT"&&op==="state_put")){
+ const type=request.headers.get("Content-Type")||"";const limit=op==="import"?1900000:op==="state_put"?1500000:op==="profile"?100000:16000;
+ const raw=await readBody(request,limit);
+ if(formLogin)p=Object.fromEntries(new URLSearchParams(raw));else{if(!type.includes("application/json"))return fail("JSON required",415);try{p=JSON.parse(raw)}catch{return fail("Invalid request")}if(!p||typeof p!=="object"||Array.isArray(p))return fail("Invalid request")}
+ if(op==="state_put"&&url.searchParams.has("spaceId"))p.spaceId=url.searchParams.get("spaceId");
+ }else return fail("Not found",404);
+ if(authOps.has(op)){
+ if(!(await env.AUTH_LIMIT.limit({key:ip})).success)return fail("Too many attempts",429);
+ const proof=p["cf-turnstile-response"]||p.turnstileToken;delete p["cf-turnstile-response"];delete p.turnstileToken;
+ if(!await verify(proof,request,env))return fail("Complete the security check again.",400);
+ p.remember=p.remember==="on"||p.remember===true;
+ const t=randomToken(),r=await rpc(op,p,t,ip,env);if(r?.error)return fail(r.error,r.status||400);
+ if(op==="recover_questions"||op==="recover_reset")return json(r,200,op==="recover_reset"?{"Set-Cookie":clearCookie}:{});
+ const cookie=cookieName+"="+t+cookieBase+(p.remember?"; Max-Age=2592000":"");
+ return formLogin?redirect("/",cookie):json(r,200,{"Set-Cookie":cookie});
+ }
+ if(!isToken(token))return fail("Sign in required",401);
+ if(op==="profile"&&p.avatar!==null&&!webpBytes(p.avatar))return fail("Choose a valid optimized WebP image",400);
+ const r=await rpc(op,p,token,ip,env);
+ if(op==="logout")return json({},200,{"Set-Cookie":clearCookie});
+ if(r?.error)return fail(r.error,r.status||400);
+ if(op==="avatar"){
+ const b=webpBytes(r.avatar);if(!b)return fail("Profile picture unavailable",404);
+ return new Response(b,{headers:{...security,"Cache-Control":"private, max-age=900","Content-Type":"image/webp",Vary:"Cookie"}});
+ }
+ return json(r);
+ }catch(e){console.error("Todo API failure",e?.name||"Error");return fail(e.status===413?"Request too large":"Service unavailable. Please try again.",e.status===413?413:503)}
 }};

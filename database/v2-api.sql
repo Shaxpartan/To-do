@@ -1,11 +1,14 @@
 begin;
-alter table todo_v2.accounts add column legacy_password boolean not null default false;
+alter table todo_v2.accounts add column legacy_password boolean not null default false, add column avatar_version uuid not null default gen_random_uuid();
+create index todo_v2_rate_window on todo_v2.rate_limits(window_start);
+create index todo_v2_session_expiry on todo_v2.sessions(expires_at);
+create index todo_v2_invite_expiry on todo_v2.invites(expires_at);
 create function todo_v2.account_spaces(a uuid) returns jsonb language sql stable set search_path='' as $$
  select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'name',s.name,'personal',s.personal_owner is not null,'role',m.role,'discoverable',s.discoverable) order by (s.personal_owner is not null),s.created_at,s.id),'[]') from todo_v2.memberships m join todo_v2.spaces s on s.id=m.space_id where m.account_id=a
 $$;
 create function todo_v2.public_space(sid uuid,uid uuid) returns jsonb language sql stable set search_path='' as $$
  select jsonb_build_object('spaceId',s.id,'spaceName',s.name,'personal',s.personal_owner is not null,'role',m.role,'revision',s.revision,'discoverable',s.discoverable,'data',
- s.data||jsonb_build_object('avatars',coalesce((select jsonb_object_agg(a.display_name,a.avatar) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and a.avatar is not null),'{}')),
+ s.data||jsonb_build_object('avatars',coalesce((select jsonb_object_agg(a.display_name,'/api/avatar?spaceId='||s.id::text||'&accountId='||a.id::text||'&v='||a.avatar_version::text) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and a.avatar is not null),'{}')),
  'members',coalesce((select jsonb_agg(a.display_name order by a.username) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and not a.disabled),'[]'),
  'memberDetails',coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'username',a.display_name,'role',mm.role) order by a.username) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and not a.disabled),'[]'))
  from todo_v2.spaces s join todo_v2.memberships m on m.space_id=s.id and m.account_id=uid where s.id=sid
@@ -14,7 +17,7 @@ create function todo_v2.auth(op text,p jsonb,tok text,ip text) returns jsonb lan
 declare a todo_v2.accounts%rowtype;n text;pw text;q jsonb;code text;days int;
 begin
  n:=lower(btrim(p->>'username'));pw:=p->>'password';
- if not todo_v2.rate('auth-ip:'||ip,25,600) then return todo_v2.fail('Too many attempts. Try again later.',429);end if;
+ if not todo_v2.rate('auth-global',120,60) or not todo_v2.rate('auth-ip:'||ip,25,600) then return todo_v2.fail('Too many attempts. Try again later.',429);end if;
  if n is null or n !~ '^[a-z0-9_][a-z0-9_-]{2,31}$' or coalesce(length(pw),0)>128 then return todo_v2.fail('Invalid username or credentials');end if;
  if not todo_v2.rate('auth-name:'||n,8,900) then return todo_v2.fail('Too many attempts. Try again later.',429);end if;
  select * into a from todo_v2.accounts where username=n for update;
@@ -121,8 +124,12 @@ begin
  select ac.* into a from todo_v2.sessions se join todo_v2.accounts ac on ac.id=se.account_id where se.token_hash=todo_v2.sha(tok) and se.expires_at>now() and not ac.disabled;
  if a.id is null then return todo_v2.fail('Sign in required',401);end if;
  if not todo_v2.rate('user:'||a.id::text,180,60) then return todo_v2.fail('Too many requests',429);end if;
+ if random()<0.01 then
+ delete from todo_v2.rate_limits where key in (select key from todo_v2.rate_limits where window_start<now()-interval '2 days' limit 200);
+ delete from todo_v2.sessions where token_hash in (select token_hash from todo_v2.sessions where expires_at<now() limit 100);
+ end if;
  if op='logout' then delete from todo_v2.sessions where token_hash=todo_v2.sha(tok);return '{}'::jsonb;end if;
- if op='me' then return jsonb_build_object('user',a.display_name,'platformAdmin',a.platform_admin,'needsSetup',jsonb_array_length(a.recovery)<3,'avatar',a.avatar,'spaces',todo_v2.account_spaces(a.id));end if;
+ if op='me' then return jsonb_build_object('user',a.display_name,'platformAdmin',a.platform_admin,'needsSetup',jsonb_array_length(a.recovery)<3,'avatar',case when a.avatar is not null then '/api/avatar?accountId='||a.id::text||'&v='||a.avatar_version::text else null end,'spaces',todo_v2.account_spaces(a.id));end if;
  if op='setup' then
  if not todo_v2.rate('setup:'||a.id::text,5,900) then return todo_v2.fail('Too many attempts',429);end if;
  select * into a from todo_v2.accounts where id=a.id for update;
@@ -140,7 +147,13 @@ begin
  if op='profile' then
  if not todo_v2.rate('profile:'||a.id::text,10,3600) then return todo_v2.fail('Too many profile updates',429);end if;
  if p->>'avatar' is not null and (length(p->>'avatar')>90000 or p->>'avatar' !~ '^data:image/webp;base64,[A-Za-z0-9+/]+={0,2}$') then return todo_v2.fail('Use an optimized WebP image');end if;
- update todo_v2.accounts set avatar=p->>'avatar' where id=a.id;return '{}'::jsonb;
+ update todo_v2.accounts set avatar=p->>'avatar',avatar_version=gen_random_uuid() where id=a.id;return '{}'::jsonb;
+ end if;
+ if op='avatar' then
+ select * into b from todo_v2.accounts where id::text=p->>'accountId' and not disabled;
+ if b.id is null or (b.id<>a.id and not exists(select 1 from todo_v2.memberships ma join todo_v2.memberships mb on mb.space_id=ma.space_id join todo_v2.spaces sp on sp.id=ma.space_id where ma.account_id=a.id and mb.account_id=b.id and sp.personal_owner is null and sp.id::text=p->>'spaceId')) then return todo_v2.fail('Profile not found',404);end if;
+ if b.avatar is null then return todo_v2.fail('Profile picture not found',404);end if;
+ return jsonb_build_object('avatar',b.avatar,'version',b.avatar_version);
  end if;
  if op='admin_list' then
  if not a.platform_admin then return todo_v2.fail('Forbidden',403);end if;
