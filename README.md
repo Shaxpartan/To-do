@@ -27,7 +27,7 @@ Built by Overspill with a lightweight, dependency-free frontend and a server-bac
   <img src="docs/images/light.png" alt="Overspill Todo shared workspace with project groups and task progress" width="100%">
 </picture>
 
-<details>
+<details open>
 <summary>See both appearances</summary>
 
 | Light | Dark |
