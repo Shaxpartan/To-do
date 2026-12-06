@@ -1,6 +1,6 @@
 (()=>{"use strict";
 const $=s=>document.querySelector(s),app=()=>window.todoApp,state=()=>app()?.getState(),rec=()=>window.todoRecovery;
-async function api(op,p,method="POST",timeout=25000){const url=new URL("/api/"+op,location.origin);if(method==="GET"&&p)for(const [k,v] of Object.entries(p))url.searchParams.set(k,v);const r=await fetch(url,{method,credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:method==="GET"?undefined:JSON.stringify(p||{}),signal:AbortSignal.timeout(timeout)});let out;try{out=await r.json()}catch{throw Error("Service unavailable")}if(!r.ok)throw Error(out.error||"Request failed");return out}
+async function api(op,p,method="POST",timeout=25000){if(state()?.guest)throw Error("Sign in to use account and team features.");const url=new URL("/api/"+op,location.origin);if(method==="GET"&&p)for(const [k,v] of Object.entries(p))url.searchParams.set(k,v);const r=await fetch(url,{method,credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:method==="GET"?undefined:JSON.stringify(p||{}),signal:AbortSignal.timeout(timeout)});let out;try{out=await r.json()}catch{throw Error("Service unavailable")}if(!r.ok)throw Error(out.error||"Request failed");return out}
 const txt=(id,value)=>$(id).textContent=value,hidden=(id,on)=>$(id).classList.toggle("hidden",on);
 function err(id,value=""){const el=$(id+" .dialog-error");if(el)el.textContent=value}
 function open(id){for(const d of document.querySelectorAll("dialog[open]"))if("#"+d.id!==id)d.close();err(id);if(!$(id).open)$(id).showModal()}
@@ -29,29 +29,178 @@ async function previewInvite(value){const token=parseInvite(value),p=await api("
 $("#joinTeamForm").onsubmit=run("#teamDialog",async e=>previewInvite(formData(e.currentTarget).invite));
 $("#acceptInvite").onclick=run("#inviteDialog",async()=>{if(!previewToken)return;const r=await api("invite_join",{token:previewToken});rec().clearPending("invite");previewToken=null;$("#inviteDialog").close();await app().switchSpace(r.spaceId)});
 $("#declineInvite").onclick=()=>{previewToken=null;rec().clearPending("invite");$("#inviteDialog").close()};
-async function discover(){const r=await api("discover",{},"GET"),root=$("#discoverList");root.replaceChildren();for(const t of r.teams)line(root,t.name,button("Join",run("#teamDialog",async()=>{if(!confirm("Join "+t.name+" as a viewer?"))return;const v=await api("discover_join",{spaceId:t.id});await app().switchSpace(v.spaceId)})));listEmpty(root,"No discoverable teams. Use an invitation link instead.")}
-async function invites(){const root=$("#inviteList");root.replaceChildren();const r=await api("invite_list",{spaceId:space()},"GET");for(const i of r.invites){const inactive=i.revoked||new Date(i.expires_at)<=new Date()||i.uses>=i.max_uses;line(root,i.role+" · "+i.uses+"/"+i.max_uses+" uses"+(inactive?" · inactive":" · expires "+new Date(i.expires_at).toLocaleDateString()),...(inactive?[]:[button("Revoke",run("#teamDialog",async()=>{await api("invite_revoke",{spaceId:space(),inviteId:i.id});await invites()}))]))}listEmpty(root,"No invitations yet.")}
-function renderMembers(){const root=$("#memberManage"),s=state();root.replaceChildren();for(const m of s.memberDetails||[]){const editable=m.username!==s.user&&m.role!=="owner"&&(s.role==="owner"||m.role!=="admin");if(!editable){line(root,m.username+" · "+m.role);continue}const select=document.createElement("select");select.setAttribute("aria-label","Role for "+m.username);for(const r of (s.role==="owner"?["owner","admin","editor","viewer"]:["editor","viewer"]))select.add(new Option(r,r));select.value=m.role;select.onchange=run("#teamDialog",async()=>{if(!confirm("Change "+m.username+"'s role to "+select.value+"?")){select.value=m.role;return}await api("member_role",{spaceId:space(),accountId:m.id,role:select.value});await app().refresh();renderMembers()});line(root,m.username,select,button("Remove",run("#teamDialog",async()=>{if(confirm("Remove "+m.username+" from this team?")){await api("member_remove",{spaceId:space(),accountId:m.id});await app().refresh();renderMembers()}}),"danger"))}}
-async function teams(){open("#teamDialog");const s=state();hidden("#currentTeamControls",!canManage());hidden("#leaveTeam",!s||s.personal);hidden("#inviteLinkBox",true);if(canManage()){txt("#currentTeamName",s.spaceName+" settings");const f=$("#teamSettingsForm");f.elements.name.value=s.spaceName;f.elements.discoverable.checked=!!s.discoverable;if(f.elements.presence)f.elements.presence.checked=!!s.presenceEnabled;$("#inviteForm").elements.role.querySelector('[value="admin"]').disabled=s.role!=="owner";renderMembers();await invites()}await discover()}
-$("#manageTeams").onclick=run("#teamDialog",teams);$("#refreshDiscover").onclick=run("#teamDialog",discover);
+const TEAM_SETTINGS="#teamSettingsDialog";
+const teamPanelButtons=[...document.querySelectorAll("[data-team-panel]")];
+let discoveryRun=0;
+async function discover(){
+ const root=$("#discoverList"),runId=++discoveryRun;
+ root.replaceChildren();listEmpty(root,"Finding teams…");
+ try{
+  const r=await api("discover",{},"GET");
+  if(runId!==discoveryRun)return;
+  root.replaceChildren();
+  for(const t of r.teams||[])line(root,t.name,button("Join",run("#teamDialog",async()=>{
+   if(!confirm("Join "+t.name+" as a viewer?"))return;
+   const v=await api("discover_join",{spaceId:t.id});await app().switchSpace(v.spaceId);
+  })));
+  listEmpty(root,"No public teams right now. Have an invitation? Use Join by link.");
+ }catch{
+  if(runId!==discoveryRun)return;
+  root.replaceChildren();line(root,"Could not load teams.",button("Try again",discover));
+ }
+}
+function showTeamPanel(name){
+ err("#teamDialog");
+ for(const b of teamPanelButtons)b.setAttribute("aria-pressed",String(b.dataset.teamPanel===name));
+ for(const section of document.querySelectorAll("[data-team-content]"))section.hidden=section.dataset.teamContent!==name;
+ if(name==="discover")return discover();
+}
+teamPanelButtons.forEach(b=>b.onclick=()=>showTeamPanel(b.dataset.teamPanel));
+function teams(panel="discover"){open("#teamDialog");return showTeamPanel(panel)}
+async function invites(){
+ const sid=space(),root=$("#inviteList");root.replaceChildren();listEmpty(root,"Loading invitations…");
+ try{
+  const r=await api("invite_list",{spaceId:sid},"GET");if(space()!==sid)return;
+  root.replaceChildren();
+  for(const i of r.invites||[]){
+   const inactive=i.revoked||new Date(i.expires_at)<=new Date()||i.uses>=i.max_uses;
+   line(root,i.role+" · "+i.uses+"/"+i.max_uses+" uses"+(inactive?" · inactive":" · expires "+new Date(i.expires_at).toLocaleDateString()),...(inactive?[]:[button("Revoke",run(TEAM_SETTINGS,async()=>{await api("invite_revoke",{spaceId:sid,inviteId:i.id});await invites()}))]));
+  }
+  listEmpty(root,"No invitations yet.");
+ }catch{if(space()===sid){root.replaceChildren();line(root,"Could not load invitations.",button("Try again",invites))}}
+}
+async function bans(){
+ if(!canManage())return;
+ const sid=space(),root=$("#banList");root.replaceChildren();listEmpty(root,"Loading banned members…");
+ try{
+  const r=await api("ban_list",{spaceId:sid},"GET");if(space()!==sid)return;
+  root.replaceChildren();
+  for(const b of r.bans||[])line(root,b.username,...(role()!=="owner"&&b.previousRole==="admin"?[]:[button("Unban",run(TEAM_SETTINGS,async()=>{
+   if(!confirm("Allow "+b.username+" to rejoin this team?"))return;
+   await api("member_unban",{spaceId:sid,accountId:b.id});await bans();
+  }))]));
+  listEmpty(root,"No banned members.");
+ }catch{if(space()===sid){root.replaceChildren();line(root,"Could not load banned members.",button("Try again",bans))}}
+}
+function renderMembers(){
+ const root=$("#memberManage"),s=state();
+ root.replaceChildren();if(!s||!canManage())return;
+ for(const m of s.memberDetails||[]){
+  const editable=m.username!==s.user&&m.role!=="owner"&&(s.role==="owner"||m.role!=="admin");
+  if(!editable){line(root,m.username+" · "+m.role);continue}
+  const select=document.createElement("select");select.setAttribute("aria-label","Role for "+m.username);
+  for(const r of(s.role==="owner"?["owner","admin","editor","viewer"]:["editor","viewer"]))select.add(new Option(r,r));
+  select.value=m.role;
+  select.onchange=run(TEAM_SETTINGS,async()=>{
+   if(!confirm("Change "+m.username+"'s role to "+select.value+"?")){select.value=m.role;return}
+   try{await api("member_role",{spaceId:s.spaceId,accountId:m.id,role:select.value})}catch(e){select.value=m.role;throw e}
+   await app().refresh();renderMembers()
+  });
+  const actions=document.createElement("div");actions.className="member-actions";
+  for(const [label,operation,description] of [["Kick","member_remove","They can rejoin with an eligible invite or through discovery."],["Ban","member_ban","They will be removed and cannot rejoin unless unbanned."]]){
+   const b=button(label,run(TEAM_SETTINGS,async()=>{
+    if(!confirm(label+" "+m.username+"? "+description))return;
+    await api(operation,{spaceId:s.spaceId,accountId:m.id});await app().refresh();renderMembers();
+    if(operation==="member_ban"&&$(".team-bans").open)await bans()
+   }),label==="Ban"?"danger":"secondary");b.setAttribute("aria-label",label+" "+m.username);actions.append(b);
+  }
+  line(root,m.username,select,actions);
+ }
+}
+const settingsPanelButtons=[...document.querySelectorAll("[data-settings-panel]")];
+function showSettingsPanel(name){
+ err(TEAM_SETTINGS);
+ for(const b of settingsPanelButtons)b.setAttribute("aria-pressed",String(b.dataset.settingsPanel===name));
+ for(const section of document.querySelectorAll("[data-settings-content]"))section.hidden=section.dataset.settingsContent!==name;
+ $("#teamDanger").hidden=name!=="general";
+ if(name==="invites")void invites();
+}
+settingsPanelButtons.forEach(b=>b.onclick=()=>showSettingsPanel(b.dataset.settingsPanel));
+function teamSettings(){
+ const s=state();if(!s||s.personal)return;
+ open(TEAM_SETTINGS);txt("#currentTeamName",s.spaceName+" settings");
+ const manager=canManage();hidden("#currentTeamControls",!manager);hidden("#teamLeaveSection",manager);
+ hidden("#teamDanger",!manager);hidden("#inviteLinkBox",true);$("#inviteLink").value="";
+ $("#teamDanger").open=false;$(".team-bans").open=false;txt("#copyInviteStatus","");hidden("#inviteLink",true);
+ if(manager){
+  const f=$("#teamSettingsForm");f.elements.name.value=s.spaceName;f.elements.discoverable.checked=!!s.discoverable;f.elements.presence.checked=!!s.presenceEnabled;
+  const invite=$("#inviteForm");invite.reset();invite.elements.role.querySelector('[value="admin"]').disabled=s.role!=="owner";
+  const del=$("#deleteTeamForm");del.reset();del.querySelector("button").disabled=true;txt("#deleteTeamName",s.spaceName);
+  renderMembers();showSettingsPanel("general");
+ }
+}
+$(".team-bans").addEventListener("toggle",e=>{if(e.currentTarget.open&&$(TEAM_SETTINGS).open)void bans()});
+$("#manageTeams").onclick=()=>teams();
+$("#currentTeamSettings").onclick=teamSettings;
 $("#createTeamForm").onsubmit=run("#teamDialog",async e=>{const form=e.currentTarget,p=formData(form);p.discoverable=form.elements.discoverable.checked;const r=await api("team_create",p);form.reset();await app().switchSpace(r.spaceId)});
-$("#teamSettingsForm").onsubmit=run("#teamDialog",async e=>{const f=e.currentTarget;await api("team_settings",{spaceId:space(),name:f.elements.name.value,discoverable:f.elements.discoverable.checked,presence:f.elements.presence?.checked||false});await app().refresh();err("#teamDialog","Team settings saved.")});
-$("#inviteForm").onsubmit=run("#teamDialog",async e=>{const p=formData(e.currentTarget);p.spaceId=space();const r=await api("invite_create",p);$("#inviteLink").value=link("invite",r.token);hidden("#inviteLinkBox",false);await invites()});
-$("#copyInvite").onclick=()=>copy("#inviteLink");
-$("#leaveTeam").onclick=run("#teamDialog",async()=>{const s=state();if(!confirm("Leave "+s.spaceName+"?"))return;await api("team_leave",{spaceId:s.spaceId});await app().switchSpace(s.spaces.find(x=>x.personal).id)});
+$("#teamSettingsForm").onsubmit=run(TEAM_SETTINGS,async e=>{
+ const f=e.currentTarget;if(!canManage())return;
+ await api("team_settings",{spaceId:space(),name:f.elements.name.value,discoverable:f.elements.discoverable.checked,presence:f.elements.presence.checked});
+ await app().refresh();const s=state();if(s){
+  txt("#currentTeamName",s.spaceName+" settings");txt("#deleteTeamName",s.spaceName);$("#deleteTeamForm").reset();$("#deleteTeamForm button").disabled=true;
+ }
+ err(TEAM_SETTINGS,"Team settings saved.");
+});
+$("#inviteForm").onsubmit=run(TEAM_SETTINGS,async e=>{if(!canManage())return;const p=formData(e.currentTarget);p.spaceId=space();const r=await api("invite_create",p);$("#inviteLink").value=link("invite",r.token);hidden("#inviteLink",true);hidden("#inviteLinkBox",false);txt("#copyInviteStatus","");await invites()});
+$("#copyInvite").onclick=async()=>{
+ const input=$("#inviteLink");if(!input.value)return;
+ try{await navigator.clipboard.writeText(input.value);txt("#copyInviteStatus","Link copied.");hidden("#inviteLink",true)}
+ catch{hidden("#inviteLink",false);input.focus();input.select();txt("#copyInviteStatus","Copy the selected link.")}
+};
+function personalSpace(s){return s?.spaces?.find(x=>x.personal)?.id}
+$("#leaveTeam").onclick=run(TEAM_SETTINGS,async()=>{
+ const s=state(),fallback=personalSpace(s);if(!s||s.personal||canManage()||!fallback)return;
+ if(!confirm("Leave "+s.spaceName+"?"))return;
+ await api("team_leave",{spaceId:s.spaceId});if(!await app().switchSpace(fallback))location.reload();
+});
+$("#deleteTeamForm").oninput=e=>{e.currentTarget.querySelector("button").disabled=e.currentTarget.elements.name.value!==state()?.spaceName};
+$("#deleteTeamForm").onsubmit=run(TEAM_SETTINGS,async e=>{
+ const s=state(),fallback=personalSpace(s),form=e.currentTarget;
+ if(!s||!canManage()||!fallback)return;
+ if(form.elements.name.value!==s.spaceName)throw Error("Type the exact team name to confirm.");
+ await api("team_delete",{spaceId:s.spaceId,name:form.elements.name.value});
+ if(!await app().switchSpace(fallback)){
+  try{sessionStorage.setItem("todo-space",fallback)}catch{}
+  location.reload();
+ }
+});
 async function admins(){open("#adminDialog");await adminList()}
 async function adminList(){const r=await api("admin_list",{},"GET"),root=$("#adminList");root.replaceChildren();for(const a of r.accounts)line(root,a.username+(a.admin?" · admin":a.disabled?" · disabled":a.active?"":" · pending"),...(a.admin?[]:[button(a.disabled?"Enable":"Disable",run("#adminDialog",async()=>{if(confirm((a.disabled?"Enable ":"Disable ")+a.username+"?")){await api("admin_disable",{accountId:a.id,disabled:!a.disabled});await adminList()}}))]))}
 $("#adminUsers").onclick=run("#adminDialog",admins);
 $("#adminCreateForm").onsubmit=run("#adminDialog",async e=>{const form=e.currentTarget,r=await api("admin_create",formData(form));form.reset();$("#activationLink").value=link("activate",r.activation,{username:r.username});hidden("#activationLinkBox",false);await adminList()});
 $("#copyActivation").onclick=()=>copy("#activationLink");
-function backup(accountOnly=false){const s=state();if(!s)return;open("#backupDialog");const p=$("#exportProject");p.replaceChildren(...s.data.projects.map(x=>new Option(x.name,x.id)));$("#exportScope").value=accountOnly===true?"account":app().getView().startsWith("p:")?"project":"workspace";if(app().getView().startsWith("p:"))p.value=app().getView().slice(2);$("#exportScope").onchange();$("#importForm").reset();$("#importForm .secondary").disabled=s.role==="viewer";if(s.role==="viewer")err("#backupDialog","Viewer access is read-only. Switch to a writable workspace to import.")}
+const exportScope=()=>$("#exportScope input:checked")?.value||"personal";
+function backup(accountOnly=false){
+ const s=state();if(!s)return;open("#backupDialog");
+ const p=$("#exportProject"),t=$("#exportTeam"),teams=(s.spaces||[]).filter(x=>!x.personal),projects=s.data.projects;
+ p.replaceChildren(...projects.map(x=>new Option(x.name,x.id)));t.replaceChildren(...teams.map(x=>new Option(x.name,x.id)));
+ if(!s.personal&&teams.some(x=>x.id===s.spaceId))t.value=s.spaceId;
+ const view=app().getView();if(view.startsWith("p:"))p.value=view.slice(2);
+ for(const [key,enabled] of [["Team",teams.length>0],["Project",projects.length>0]]){
+  const label=$("#export"+key+"Scope");label.hidden=!enabled;label.querySelector("input").disabled=!enabled;
+ }
+ const initial=accountOnly===true?"account":view.startsWith("p:")&&p.value?"project":s.personal||!teams.length?"personal":"team";
+ $("#exportScope input[value="+initial+"]").checked=true;updateExportScope();
+ $("#importForm").reset();$("#importForm .secondary").disabled=s.role==="viewer";
+ txt("#importDestination",s.role==="viewer"?"You can’t import into a read-only team.":"Destination: "+s.spaceName);
+}
 $("#accountBackup").onclick=()=>backup(true);
-$("#exportScope").onchange=()=>hidden("#exportProjectLabel",$("#exportScope").value!=="project");
-$("#downloadBackup").onclick=run("#backupDialog",async()=>{const kind=$("#exportScope").value;const r=await api("export",{kind,spaceId:space(),projectId:$("#exportProject").value});const u=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="todo-"+kind+"-"+new Date().toISOString().slice(0,10)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);err("#backupDialog","Export ready.")});
+function updateExportScope(){const selection=exportScope();hidden("#exportTeamLabel",selection!=="team");hidden("#exportProjectLabel",selection!=="project")}
+$("#exportScope").onchange=updateExportScope;
+$("#downloadBackup").onclick=run("#backupDialog",async()=>{
+ const selection=exportScope(),s=state();
+ const spaceId=selection==="team"?$("#exportTeam").value:selection==="personal"?s.spaces.find(x=>x.personal)?.id:space();
+ if(selection!=="account"&&!spaceId)throw Error("Choose a team or Personal first.");
+ const kind=["personal","team"].includes(selection)?"workspace":selection;
+ const r=await api("export",{kind,spaceId,projectId:selection==="project"?$("#exportProject").value:undefined});
+ const u=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:"application/json"})),a=document.createElement("a");
+ a.href=u;a.download="todo-"+selection+"-"+new Date().toISOString().slice(0,10)+".json";a.click();
+ setTimeout(()=>URL.revokeObjectURL(u),1000);err("#backupDialog","Download started.");
+});
 $("#importForm").onsubmit=run("#backupDialog",async e=>{const form=e.currentTarget,file=form.elements.file.files[0];if(!file||file.size>1800000)throw Error("Choose a JSON backup under 1.8 MB.");let data;try{data=JSON.parse(await file.text())}catch{throw Error("Invalid JSON file")}if(!confirm("Import new copies from this backup? Existing tasks will be kept."))return;await api("import",{spaceId:space(),backup:data});await app().refresh();form.reset();err("#backupDialog","Import complete.")});
-$("#welcomeTeams").onclick=run("#teamDialog",teams);$("#welcomePersonal").onclick=async()=>{const s=state();$("#welcomeDialog").close();if(s)await app().switchSpace(s.spaces.find(x=>x.personal).id)};
+$("#welcomeTeams").onclick=()=>teams();$("#welcomePersonal").onclick=async()=>{const s=state();$("#welcomeDialog").close();if(s)await app().switchSpace(s.spaces.find(x=>x.personal).id)};
 let handled=false;
-function onState(s){if(!s)return;const sel=$("#workspaceSelect");const items=s.spaces||[];sel.replaceChildren(...items.map(x=>new Option(x.name+(x.personal?"":" · "+x.role),x.id)));sel.value=s.spaceId;txt("#teamLabel",s.spaceName+(s.personal?"":" · "+s.role));if(!handled){handled=true;const pending=rec().pending;if(pending.invite){setTimeout(()=>previewInvite(pending.invite).catch(e=>{rec().clearPending("invite");teams().catch(()=>{});err("#teamDialog",e.message)}),0)}else{try{if(sessionStorage.getItem("todo-welcome")==="1"){sessionStorage.removeItem("todo-welcome");setTimeout(()=>open("#welcomeDialog"),0)}}catch{}}}presence(s)}
+function onState(s){if(!s)return;hidden("#currentTeamSettings",!!s.personal);const sel=$("#workspaceSelect");const items=s.spaces||[];sel.replaceChildren(...items.map(x=>new Option(x.name+(x.personal?"":" · "+x.role),x.id)));sel.value=s.spaceId;txt("#teamLabel",s.spaceName+(s.personal?"":" · "+s.role));if(!handled){handled=true;const pending=rec().pending;if(pending.invite){setTimeout(()=>previewInvite(pending.invite).catch(e=>{rec().clearPending("invite");teams().catch(()=>{});err("#teamDialog",e.message)}),0)}else{try{if(sessionStorage.getItem("todo-welcome")==="1"){sessionStorage.removeItem("todo-welcome");setTimeout(()=>open("#welcomeDialog"),0)}}catch{}}}presence(s)}
 let lastPresence=0,lastSpace="",presenceBusy=false,lastSuccess=0,presenceSignature="";
 function showPresence(s,names){
  const root=$("#presenceIndicator");if(!root)return;

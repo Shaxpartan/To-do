@@ -57,3 +57,113 @@ body:has(#app aside.open){overflow:hidden}
 .wizard .question-row select{font-size:14px}
 .wizard [data-wizard-finish]>.primary{width:100%}
 @media(max-width:600px){.account-dialog .wizard input,.account-dialog .wizard select{font-size:16px}}
+
+/* Workspace navigation, team discovery and workspace administration */
+.space-switch{padding:0;border:0;gap:6px}
+.space-switch label{font-size:11px;font-weight:600;letter-spacing:.01em}
+.space-switch select{min-height:36px;border-radius:8px}
+.workspace-tools{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.space-switch .workspace-tools button{min-height:38px;display:inline-flex;justify-content:center;align-items:center;padding:4px 8px;color:var(--muted);font-weight:650}
+.space-switch .workspace-tools button:hover,.space-switch .workspace-tools button:focus-visible{color:var(--text)}
+.teams-browser[open],.workspace-settings[open]{gap:14px}
+.teams-browser .dialoghead,.workspace-settings>.dialoghead{align-items:center;gap:12px}
+.workspace-settings #currentTeamName{min-width:0;overflow-wrap:anywhere}
+.teams-switch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px;border:1px solid var(--border);border-radius:10px;background:var(--hover)}
+.teams-switch button{min-height:42px;padding:6px 4px;border:1px solid transparent;border-radius:7px;font:inherit;font-size:13px;font-weight:650;color:var(--muted);white-space:normal}
+.teams-switch button[aria-pressed=true]{background:var(--panel);border-color:var(--border);color:var(--text)}
+.teams-browser [data-team-content][hidden]{display:none}
+.teams-browser #discoverList{min-height:62px}
+.teams-browser #discoverList .small-copy{padding:12px;border:1px solid var(--border);border-radius:8px;font-size:13px}
+.workspace-settings .account-list>div,.teams-browser .account-list>div{gap:8px;flex-wrap:wrap}
+.workspace-settings .account-list>div>span,.teams-browser .account-list>div>span{min-width:0;overflow-wrap:anywhere}
+.workspace-settings .account-list button,.teams-browser .account-list button,.workspace-settings form button,.teams-browser form button{min-height:42px}
+.workspace-settings .member-actions{display:flex;gap:4px}
+.workspace-settings details{padding:10px 0;border-top:1px solid var(--border)}
+.workspace-settings summary{cursor:pointer;font-weight:650;padding:7px 0}
+.workspace-settings details p,.workspace-settings details form{margin-top:8px}
+.workspace-settings #teamDanger>summary{color:var(--danger,var(--red))}
+@media(max-width:600px){.teams-browser input:not([type=checkbox]),.workspace-settings input:not([type=checkbox]),.workspace-settings select{font-size:16px}.space-switch .workspace-tools button{min-height:44px}}
+.workspace-settings [data-settings-content][hidden],.workspace-settings #teamDanger[hidden]{display:none}
+.workspace-settings #currentTeamControls{display:grid;gap:16px;min-width:0}
+.workspace-settings .invite-limits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.workspace-settings .invite-limits label{min-width:0}
+.workspace-settings #inviteLinkBox{display:grid;gap:6px;padding:10px;border:1px solid var(--border);border-radius:8px}
+.workspace-settings .invite-ready{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.workspace-settings .invite-ready button{min-height:42px}
+.workspace-settings #copyInviteStatus:empty{display:none}
+
+/* Account surfaces share a calm, compact mobile layout. */
+.setup-panel,.account-settings-panel{width:min(100% - 28px,440px);border-radius:18px;max-height:calc(100dvh - 28px);padding:22px;border-color:var(--border)}
+.setup-panel[open],.account-settings-panel[open]{gap:18px}
+.setup-panel .dialoghead,.account-settings-panel .dialoghead{border:0;padding:0;margin:0;min-height:30px}
+.setup-panel .dialoghead h2{font-size:14px;font-weight:630;color:var(--muted)}
+.setup-panel .dialoghead button,.account-settings-panel .dialoghead button{min-width:36px;min-height:36px}
+.setup-header-actions{display:flex;align-items:center}
+#setupLogout{display:none}
+#setupDialog[data-required=true] #setupLogout{display:inline-flex;align-items:center;color:var(--muted);font-size:13px;font-weight:550}
+.setup-panel .wizard{gap:16px}
+.setup-panel .wizard-header{padding:0;background:none;gap:7px}
+.setup-panel .wizard-step{color:var(--accent);font-size:12px;font-weight:700;letter-spacing:.015em}
+.setup-panel .wizard-header h3,.recovery-heading h2{font-size:clamp(21px,5vw,26px);font-weight:700;line-height:1.15;letter-spacing:-.035em}
+.setup-panel .wizard-header p,.recovery-heading p{color:var(--muted);font-size:14px;line-height:1.42}
+.setup-panel :is(input,select):not([type=checkbox]){min-height:44px}
+.setup-panel .wizard-actions{border-top:1px solid var(--line);padding-top:14px;margin-top:2px}
+.setup-panel .wizard-actions button,.recovery-panel button{min-height:44px;border-radius:9px;font-size:14px;padding:9px 14px}
+.setup-panel .wizard-actions .primary{min-width:120px}
+.setup-panel .wizard-actions .secondary,#setupDialog button.add-question{background:transparent;color:var(--muted);font-weight:620}
+.setup-panel button.add-question{justify-self:start;margin-top:8px;min-height:36px;padding:3px 0;color:var(--accent);background:transparent;font-size:13px}
+.setup-panel .question-row{gap:10px}
+.selected-question{margin:1px 0 2px;color:var(--muted);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.selected-question[hidden],.recovery-status[hidden]{display:none}
+.recovery-heading{display:grid;gap:8px}
+.recovery-heading h2:focus{outline:none}
+.recovery-mark{display:grid;place-items:center;width:43px;height:43px;border:1px solid var(--border);border-radius:12px;color:var(--accent);background:var(--accent-bg)}
+.recovery-card{display:grid;gap:7px;padding:13px;border:1px solid var(--border);border-radius:10px;background:var(--side);min-width:0}
+.recovery-card>span{color:var(--muted);font-size:12px;font-weight:640}
+.recovery-card code{font:600 14px/1.6 ui-monospace,monospace;overflow-wrap:anywhere;user-select:text}
+.recovery-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.recovery-actions .secondary{display:flex;gap:7px;justify-content:center;align-items:center;padding-inline:6px;border:1px solid var(--border);background:transparent;white-space:nowrap}
+.recovery-actions svg{flex:none}
+.recovery-status{font-size:13px;color:var(--muted)}
+.account-settings-panel .dialoghead h2{font-size:20px;letter-spacing:-.025em}
+.account-settings-panel .account-profile{border:1px solid var(--border);background:var(--side);padding:12px;border-radius:11px;gap:11px}
+.account-settings-panel .account-profile strong{font-size:15px}
+.account-settings-panel .account-profile .avatar{height:40px;width:40px}
+.account-settings-panel .account-photo-editor{margin-top:-9px}
+.account-photo-editor>summary{font-weight:620;color:var(--accent);padding-block:7px;min-height:36px;cursor:pointer;font-size:13px}
+.account-photo-editor>form{display:grid;gap:10px;padding:7px 0}
+.account-photo-editor input[type=file]{font-size:13px;max-width:100%}
+.account-photo-editor input::file-selector-button{background:var(--accent-bg);color:var(--accent);font:inherit;font-weight:620;border:0;border-radius:6px;padding:7px 9px;margin-right:7px;cursor:pointer}
+.account-settings-panel .account-preferences{gap:7px}
+.account-settings-panel .account-preferences h3{margin:0;color:var(--muted);font-size:12px;font-weight:680}
+.account-settings-panel .account-setting-row{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid var(--border);border-radius:10px;padding:5px 9px 5px 11px;min-height:46px}
+.account-settings-panel .account-setting-row select{width:auto;min-height:34px}
+.account-setting-links{border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.account-setting-links button{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;border-radius:0;min-height:44px;padding:8px 11px}
+.account-setting-links button+button{border-top:1px solid var(--line)}
+.account-setting-links button>span:last-child{font-size:20px;color:var(--muted);line-height:1}
+:is(.account-settings-panel,.setup-panel) .dialog-error:empty{display:none}
+@media(max-width:360px){.setup-panel,.account-settings-panel{padding:16px}.recovery-actions .secondary{font-size:13px;gap:4px}}
+.backup-panel>section,.backup-panel>form{display:grid;gap:12px}
+.backup-panel>form{border-top:1px solid var(--line);padding-top:16px}
+.backup-panel :is(button,select,input[type=file]){min-height:44px}
+.backup-panel input[type=file]{font-size:13px;max-width:100%}
+.backup-scopes{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.backup-panel .backup-scopes label{position:relative;display:block;font-size:13px;flex:1 1 auto}
+.backup-scopes label[hidden]{display:none!important}
+.backup-scopes input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.backup-scopes span{display:grid;place-items:center;border:1px solid var(--border);border-radius:8px;min-height:44px;padding:4px 7px;text-align:center}
+.backup-scopes input:checked+span{color:var(--accent);border-color:var(--accent);background:var(--accent-bg)}
+.backup-scopes input:focus-visible+span{outline:2px solid var(--fill);outline-offset:1px}
+#sync:not([data-status=error])~#refresh{display:none}
+.backup-scopes legend.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+
+/* Local-only guest mode */
+.guest-entry{display:grid;gap:5px;margin-top:14px;text-align:center}.guest-entry p,.guest-meta p{font-size:13px;color:var(--muted)}
+#guestOpen{width:100%;min-height:44px;margin:0}
+.guest-meta{display:grid;gap:6px;padding:11px;border:1px solid var(--border);border-radius:10px;background:var(--side);margin-top:12px}
+.guest-meta>div{display:flex;gap:5px;flex-wrap:wrap}.guest-meta button{min-height:38px}
+#app.guest-mode :is(.space-switch,.sidebottom,#profile,#settings,#refresh,#personFilter){display:none!important}
+.guest-mode #sync{background:var(--accent)}
+.guest-transfer{border-top:1px solid var(--line);padding-top:8px;display:grid;gap:7px;color:var(--muted);font-size:13px}
+.guest-transfer button{justify-self:start}

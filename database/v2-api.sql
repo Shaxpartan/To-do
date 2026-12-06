@@ -1,4 +1,16 @@
 begin;
+alter table todo_v2.spaces
+ add column archived_at timestamptz,
+ add constraint todo_v2_spaces_team_archive_only check(personal_owner is null or archived_at is null);
+create table todo_v2.team_bans (
+ space_id uuid not null references todo_v2.spaces(id) on delete cascade,
+ account_id uuid not null references todo_v2.accounts(id) on delete cascade,
+ prior_role text not null check(prior_role in ('admin','editor','viewer')),
+ banned_at timestamptz not null default now(),
+ primary key(space_id,account_id)
+);
+alter table todo_v2.team_bans enable row level security;
+revoke all on todo_v2.team_bans from public,anon,authenticated;
 alter table todo_v2.spaces add column presence_enabled boolean not null default true;
 create table todo_v2.presence(space_id uuid not null,account_id uuid not null,last_seen timestamptz not null,primary key(space_id,account_id),foreign key(space_id,account_id) references todo_v2.memberships(space_id,account_id) on delete cascade);
 alter table todo_v2.presence enable row level security;
@@ -18,14 +30,14 @@ create index todo_v2_rate_window on todo_v2.rate_limits(window_start);
 create index todo_v2_session_expiry on todo_v2.sessions(expires_at);
 create index todo_v2_invite_expiry on todo_v2.invites(expires_at);
 create function todo_v2.account_spaces(a uuid) returns jsonb language sql stable set search_path='' as $$
- select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'name',s.name,'personal',s.personal_owner is not null,'role',m.role,'discoverable',s.discoverable) order by (s.personal_owner is not null),s.created_at,s.id),'[]') from todo_v2.memberships m join todo_v2.spaces s on s.id=m.space_id where m.account_id=a
+ select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'name',s.name,'personal',s.personal_owner is not null,'role',m.role,'discoverable',s.discoverable) order by (s.personal_owner is not null),s.created_at,s.id),'[]') from todo_v2.memberships m join todo_v2.spaces s on s.id=m.space_id where m.account_id=a and s.archived_at is null
 $$;
 create function todo_v2.public_space(sid uuid,uid uuid) returns jsonb language sql stable set search_path='' as $$
  select jsonb_build_object('spaceId',s.id,'spaceName',s.name,'personal',s.personal_owner is not null,'role',m.role,'revision',s.revision,'discoverable',s.discoverable,'presenceEnabled',(s.personal_owner is null and s.presence_enabled),'data',
  s.data||jsonb_build_object('avatars',coalesce((select jsonb_object_agg(a.display_name,'/api/avatar?spaceId='||s.id::text||'&accountId='||a.id::text||'&v='||a.avatar_version::text) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and a.avatar is not null),'{}')),
  'members',coalesce((select jsonb_agg(a.display_name order by a.username) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and not a.disabled),'[]'),
  'memberDetails',coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'username',a.display_name,'role',mm.role) order by a.username) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and not a.disabled),'[]'))
- from todo_v2.spaces s join todo_v2.memberships m on m.space_id=s.id and m.account_id=uid where s.id=sid
+ from todo_v2.spaces s join todo_v2.memberships m on m.space_id=s.id and m.account_id=uid where s.id=sid and s.archived_at is null
 $$;
 create function todo_v2.auth(op text,p jsonb,tok text,ip text) returns jsonb language plpgsql set search_path='' as $$
 declare a todo_v2.accounts%rowtype;n text;pw text;q jsonb;code text;days int;
@@ -169,7 +181,14 @@ begin
  end if;
  if op='avatar' then
  select * into b from todo_v2.accounts where id::text=p->>'accountId' and not disabled;
- if b.id is null or (b.id<>a.id and not exists(select 1 from todo_v2.memberships ma join todo_v2.memberships mb on mb.space_id=ma.space_id join todo_v2.spaces sp on sp.id=ma.space_id where ma.account_id=a.id and mb.account_id=b.id and sp.personal_owner is null and sp.id::text=p->>'spaceId')) then return todo_v2.fail('Profile not found',404);end if;
+ if b.id is null or (coalesce(p->>'spaceId','')='' and b.id<>a.id)
+   or (coalesce(p->>'spaceId','')<>'' and not exists(
+    select 1 from todo_v2.memberships ma join todo_v2.memberships mb on mb.space_id=ma.space_id
+    join todo_v2.spaces sp on sp.id=ma.space_id
+    where ma.account_id=a.id and mb.account_id=b.id and sp.archived_at is null
+      and (sp.personal_owner is null or (sp.personal_owner=a.id and b.id=a.id))
+      and sp.id::text=p->>'spaceId'
+   )) then return todo_v2.fail('Profile not found',404);end if;
  if b.avatar is null then return todo_v2.fail('Profile picture not found',404);end if;
  return jsonb_build_object('avatar',b.avatar,'version',b.avatar_version);
  end if;
@@ -197,14 +216,14 @@ begin
  return '{}'::jsonb;
  end if;
  if op='discover' then
- return jsonb_build_object('teams',(select coalesce(jsonb_agg(x),'[]') from (select s.id,s.name from todo_v2.spaces s where s.personal_owner is null and s.discoverable and not exists(select 1 from todo_v2.memberships m where m.space_id=s.id and m.account_id=a.id) order by s.name limit 100) x));
+ return jsonb_build_object('teams',(select coalesce(jsonb_agg(x),'[]') from (select sp.id,sp.name from todo_v2.spaces sp where sp.personal_owner is null and sp.archived_at is null and sp.discoverable and not exists(select 1 from todo_v2.memberships m where m.space_id=sp.id and m.account_id=a.id) and not exists(select 1 from todo_v2.team_bans ban where ban.space_id=sp.id and ban.account_id=a.id) order by sp.name limit 100) x));
  end if;
  if op='team_create' then
  if not todo_v2.rate('team-create:'||a.id::text,5,86400) then return todo_v2.fail('Team creation limit reached',429);end if;
  perform 1 from todo_v2.accounts where id=a.id for update;
  n:=btrim(p->>'name');
  if n is null or length(n) not between 1 and 80 then return todo_v2.fail('Team name must be 1–80 characters');end if;
- if (select count(*) from todo_v2.memberships m join todo_v2.spaces sp on sp.id=m.space_id where m.account_id=a.id and m.role='owner' and sp.personal_owner is null)>=10 or (select count(*) from todo_v2.memberships where account_id=a.id)>=51 then return todo_v2.fail('Team limit reached',429);end if;
+ if (select count(*) from todo_v2.memberships m join todo_v2.spaces sp on sp.id=m.space_id where m.account_id=a.id and m.role='owner' and sp.personal_owner is null and sp.archived_at is null)>=10 or (select count(*) from todo_v2.memberships m join todo_v2.spaces sp on sp.id=m.space_id where m.account_id=a.id and sp.archived_at is null)>=51 then return todo_v2.fail('Team limit reached',429);end if;
  insert into todo_v2.spaces(name,discoverable) values(n,coalesce(p->>'discoverable','false')='true') returning id into sid;
  update todo_v2.spaces set data=todo_v2.empty_space(n,sid) where id=sid;
  insert into todo_v2.memberships values(sid,a.id,'owner');
@@ -213,21 +232,23 @@ begin
  if op in ('invite_preview','invite_join','discover_join') then
  if not todo_v2.rate('join:'||a.id::text,20,3600) then return todo_v2.fail('Too many join requests',429);end if;
  if op='discover_join' then
- select * into s from todo_v2.spaces where id::text=p->>'spaceId' and discoverable and personal_owner is null for update;
+ select * into s from todo_v2.spaces where id::text=p->>'spaceId' and discoverable and personal_owner is null and archived_at is null for update;
  if s.id is null then return todo_v2.fail('Team not available',404);end if;target_role:='viewer';
  else
  code:=p->>'token';if code is null or code !~ '^[a-f0-9]{48}$' then return todo_v2.fail('Invalid or expired invitation',404);end if;
  select * into inv from todo_v2.invites where token_hash=todo_v2.sha(code);
  if inv.id is null then return todo_v2.fail('Invalid or expired invitation',404);end if;
- select * into s from todo_v2.spaces where id=inv.space_id and personal_owner is null for update;
+ select * into s from todo_v2.spaces where id=inv.space_id and personal_owner is null and archived_at is null for update;
  select * into inv from todo_v2.invites where id=inv.id for update;
  if s.id is null or inv.id is null or inv.revoked or inv.expires_at<=now() or inv.uses>=inv.max_uses then return todo_v2.fail('Invalid or expired invitation',404);end if;
  target_role:=inv.role;
  end if;
+ -- Both join routes and moderation lock the same space row before checking the ban or membership.
+ if exists(select 1 from todo_v2.team_bans ban where ban.space_id=s.id and ban.account_id=a.id) then return todo_v2.fail('You are banned from this team',403);end if;
  if op='invite_preview' then return jsonb_build_object('spaceId',s.id,'name',s.name,'role',target_role,'expiresAt',inv.expires_at);end if;
  perform 1 from todo_v2.accounts where id=a.id for update;
  if exists(select 1 from todo_v2.memberships where space_id=s.id and account_id=a.id) then return jsonb_build_object('spaceId',s.id,'alreadyMember',true);end if;
- if (select count(*) from todo_v2.memberships where account_id=a.id)>=51 or (select count(*) from todo_v2.memberships where space_id=s.id)>=100 then return todo_v2.fail('Membership limit reached',429);end if;
+ if (select count(*) from todo_v2.memberships m join todo_v2.spaces sp on sp.id=m.space_id where m.account_id=a.id and sp.archived_at is null)>=51 or (select count(*) from todo_v2.memberships where space_id=s.id)>=100 then return todo_v2.fail('Membership limit reached',429);end if;
  insert into todo_v2.memberships values(s.id,a.id,target_role);
  if op='invite_join' then update todo_v2.invites set uses=uses+1 where id=inv.id;end if;
  return jsonb_build_object('spaceId',s.id);
@@ -235,8 +256,8 @@ begin
  -- Account export includes only memberships held by this account. No credential, token or avatar fields.
  if op='export' and p->>'kind'='account' then
  if not todo_v2.rate('export:'||a.id::text,10,3600) then return todo_v2.fail('Export limit reached',429);end if;
- if (select coalesce(sum(octet_length(sp.data::text)),0) from todo_v2.memberships m join todo_v2.spaces sp on sp.id=m.space_id where m.account_id=a.id)>5000000 then return todo_v2.fail('Account export too large. Export individual workspaces.',413);end if;
- return jsonb_build_object('format','overspill-todo','version',2,'kind','account','username',a.display_name,'spaces',(select coalesce(jsonb_agg(jsonb_build_object('name',sp.name,'personal',sp.personal_owner is not null,'data',sp.data-'avatars')),'[]') from todo_v2.memberships m join todo_v2.spaces sp on sp.id=m.space_id where m.account_id=a.id));
+ if (select coalesce(sum(octet_length(sp.data::text)),0) from todo_v2.memberships m join todo_v2.spaces sp on sp.id=m.space_id where m.account_id=a.id and sp.archived_at is null)>5000000 then return todo_v2.fail('Account export too large. Export individual workspaces.',413);end if;
+ return jsonb_build_object('format','overspill-todo','version',2,'kind','account','username',a.display_name,'spaces',(select coalesce(jsonb_agg(jsonb_build_object('name',sp.name,'personal',sp.personal_owner is not null,'data',sp.data-'avatars')),'[]') from todo_v2.memberships m join todo_v2.spaces sp on sp.id=m.space_id where m.account_id=a.id and sp.archived_at is null));
  end if;
  -- Account restore deliberately creates private copies; it never restores roles, credentials or invite tokens.
  if op='import' and p->'backup'->>'kind'='account' then
@@ -251,7 +272,7 @@ begin
  if item->>'personal'<>'true' or item->>'personal' is null then total_teams:=total_teams+1;end if;
  end loop;
  if total_teams>0 and not todo_v2.rate('team-create:'||a.id::text,5,86400,total_teams) then return todo_v2.fail('Daily team creation limit reached',429);end if;
- if total_tasks>500 or total_projects>50 or total_teams+(select count(*) from todo_v2.memberships m join todo_v2.spaces sp on sp.id=m.space_id where m.account_id=a.id and m.role='owner' and sp.personal_owner is null)>10 or total_teams+(select count(*) from todo_v2.memberships where account_id=a.id)>51 then return todo_v2.fail('Backup exceeds import or team limits',429);end if;
+ if total_tasks>500 or total_projects>50 or total_teams+(select count(*) from todo_v2.memberships m join todo_v2.spaces sp on sp.id=m.space_id where m.account_id=a.id and m.role='owner' and sp.personal_owner is null and sp.archived_at is null)>10 or total_teams+(select count(*) from todo_v2.memberships m join todo_v2.spaces sp on sp.id=m.space_id where m.account_id=a.id and sp.archived_at is null)>51 then return todo_v2.fail('Backup exceeds import or team limits',429);end if;
  if total_tasks>0 and not todo_v2.rate('tasks-new:'||a.id::text,1000,86400,total_tasks) then return todo_v2.fail('Daily task creation limit reached',429);end if;
  if total_projects>0 and not todo_v2.rate('projects-new:'||a.id::text,100,86400,total_projects) then return todo_v2.fail('Daily project creation limit reached',429);end if;
  begin
@@ -267,11 +288,19 @@ begin
  return jsonb_build_object('importedTasks',total_tasks,'importedProjects',total_projects,'spaces',todo_v2.account_spaces(a.id));
  end if;
  -- All following operations require a membership. Do not grant platform admins a content bypass.
+ if op in ('team_delete','member_ban','member_unban','ban_list') and coalesce(p->>'spaceId','')='' then
+  return todo_v2.fail('Select a team first');
+ end if;
  if coalesce(p->>'spaceId','')='' then
- select sp.id into sid from todo_v2.memberships m join todo_v2.spaces sp on sp.id=m.space_id where m.account_id=a.id order by (sp.personal_owner is not null),sp.created_at,sp.id limit 1;
- else select id into sid from todo_v2.spaces where id::text=p->>'spaceId';end if;
+ select sp.id into sid from todo_v2.memberships m join todo_v2.spaces sp on sp.id=m.space_id where m.account_id=a.id and sp.archived_at is null order by (sp.personal_owner is not null),sp.created_at,sp.id limit 1;
+ else select id into sid from todo_v2.spaces where id::text=p->>'spaceId' and archived_at is null;end if;
  if sid is null then return todo_v2.fail('Workspace not found',404);end if;
- if op='presence' then select * into s from todo_v2.spaces where id=sid for share;elsif op in ('state','export','invite_list') then select * into s from todo_v2.spaces where id=sid;else select * into s from todo_v2.spaces where id=sid for update;end if;
+ if op in ('presence','state','export','invite_list','ban_list') then
+  select * into s from todo_v2.spaces where id=sid and archived_at is null for share;
+ else
+  select * into s from todo_v2.spaces where id=sid and archived_at is null for update;
+ end if;
+ if s.id is null then return todo_v2.fail('Workspace not found',404);end if;
  select m.role into v_role from todo_v2.memberships m where m.space_id=sid and m.account_id=a.id;
  if v_role is null or (s.personal_owner is not null and s.personal_owner<>a.id) then return todo_v2.fail('Forbidden',403);end if;
  if op='presence' then
@@ -321,10 +350,30 @@ begin
  end if;
  if s.personal_owner is not null then return todo_v2.fail('Personal workspaces cannot be shared',403);end if;
  if op='team_leave' then
- if v_role='owner' and (select count(*) from todo_v2.memberships where space_id=sid and todo_v2.memberships.role='owner')<=1 then return todo_v2.fail('Assign another owner before leaving',409);end if;
+ if v_role in ('owner','admin') then return todo_v2.fail('Team owners and administrators cannot leave',403);end if;
  delete from todo_v2.memberships where space_id=sid and account_id=a.id;return '{}'::jsonb;
  end if;
  if v_role not in ('owner','admin') then return todo_v2.fail('Team administrator required',403);end if;
+ if op='team_delete' then
+  if jsonb_typeof(p->'name') is distinct from 'string' or p->>'name' is distinct from s.name then
+   return todo_v2.fail('Type the exact team name to delete it');
+  end if;
+  -- Preserve workspace contents and memberships for operator recovery; ordinary app routes exclude it.
+  update todo_v2.spaces set archived_at=now() where id=sid;
+  delete from todo_v2.presence where space_id=sid;
+  return jsonb_build_object('spaces',todo_v2.account_spaces(a.id));
+ end if;
+ if op='ban_list' then
+  return jsonb_build_object('bans',(select coalesce(jsonb_agg(jsonb_build_object('id',ac.id,'username',ac.display_name,'previousRole',ban.prior_role) order by ac.username),'[]'::jsonb)
+   from todo_v2.team_bans ban join todo_v2.accounts ac on ac.id=ban.account_id where ban.space_id=sid));
+ end if;
+ if op='member_unban' then
+  select ban.account_id,ban.prior_role into bid,target_role from todo_v2.team_bans ban where ban.space_id=sid and ban.account_id::text=p->>'accountId';
+  if bid is null then return todo_v2.fail('Banned member not found',404);end if;
+  if v_role='admin' and target_role='admin' then return todo_v2.fail('An owner must remove this ban',403);end if;
+  delete from todo_v2.team_bans where space_id=sid and account_id=bid;
+  return '{}'::jsonb;
+ end if;
  if op='team_settings' then
  n:=btrim(p->>'name');if n is null or length(n) not between 1 and 80 then return todo_v2.fail('Invalid team name');end if;
  update todo_v2.spaces set name=n,discoverable=coalesce(p->>'discoverable','false')='true',presence_enabled=coalesce((p->>'presence')::boolean,presence_enabled),data=jsonb_set(data,'{workspaces}',jsonb_build_array(jsonb_build_object('id',sid,'name',n))),revision=revision+1 where id=sid;if p->>'presence'='false' then delete from todo_v2.presence where space_id=sid;end if;return '{}'::jsonb;
@@ -344,10 +393,16 @@ begin
  update todo_v2.invites set revoked=true where space_id=sid and id::text=p->>'inviteId' and (v_role='owner' or todo_v2.invites.role<>'admin');
  return '{}'::jsonb;
  end if;
- if op in ('member_role','member_remove') then
+ if op in ('member_role','member_remove','member_ban') then
  select m.account_id,m.role into bid,target_role from todo_v2.memberships m where m.space_id=sid and m.account_id::text=p->>'accountId';
  if bid is null or bid=a.id or target_role='owner' or (v_role='admin' and target_role='admin') then return todo_v2.fail('Cannot modify this member',403);end if;
- if op='member_remove' then delete from todo_v2.memberships where space_id=sid and account_id=bid;return '{}'::jsonb;end if;
+ if op in ('member_remove','member_ban') then
+  if op='member_ban' then
+   insert into todo_v2.team_bans(space_id,account_id,prior_role) values(sid,bid,target_role) on conflict do nothing;
+  end if;
+  delete from todo_v2.memberships where space_id=sid and account_id=bid;
+  return '{}'::jsonb;
+ end if;
  target_role:=p->>'role';
  if target_role is null or target_role not in ('owner','admin','editor','viewer') or (v_role='admin' and target_role in ('owner','admin')) then return todo_v2.fail('Invalid role',403);end if;
  update todo_v2.memberships set role=target_role where space_id=sid and account_id=bid;return '{}'::jsonb;

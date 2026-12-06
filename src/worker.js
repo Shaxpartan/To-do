@@ -47,8 +47,8 @@ function legacyMatches(p,env){
  return [[env.USER1,env.PASS1],[env.USER2,env.PASS2]].some(([n,pw])=>typeof n==="string"&&typeof pw==="string"&&pw.length>0&&n.toLowerCase()===p.username.trim().toLowerCase()&&(equal(pw,p.password)||(!pw.endsWith(",")&&equal(pw+",",p.password))));
 }
 const authOps=new Set(["login","register","activate","recover_questions","recover_reset"]);
-const postOps=new Set(["setup","profile","logout","team_create","presence","team_settings","team_leave","invite_create","invite_revoke","invite_preview","invite_join","discover_join","member_role","member_remove","admin_create","admin_disable","export","import",...authOps]);
-const getOps=new Set(["me","state","discover","invite_list","admin_list","avatar"]);
+const postOps=new Set(["setup","profile","logout","team_create","presence","team_settings","team_leave","team_delete","invite_create","invite_revoke","invite_preview","invite_join","discover_join","member_role","member_remove","member_ban","member_unban","admin_create","admin_disable","export","import",...authOps]);
+const getOps=new Set(["me","state","discover","invite_list","ban_list","admin_list","avatar"]);
 export default {async fetch(request,env){
  const url=new URL(request.url),path=url.pathname,method=request.method,formLogin=path==="/api/login"&&method==="POST"&&request.headers.get("Content-Type")?.includes("application/x-www-form-urlencoded");
  const redirect=(target,cookie)=>new Response(null,{status:303,headers:{...security,Location:target,...(cookie?{"Set-Cookie":cookie}:{})}});
@@ -86,7 +86,7 @@ export default {async fetch(request,env){
  if(op==="logout")return json({},200,{"Set-Cookie":clearCookie});
  if(op==="avatar"){
  const b=webpBytes(r.avatar);if(!b)return fail("Profile picture unavailable",404);
- return new Response(b,{headers:{...security,"Cache-Control":"private, max-age=900","Content-Type":"image/webp",Vary:"Cookie"}});
+ return new Response(b,{headers:{...security,"Cache-Control":p.spaceId?"private, no-store":"private, max-age=900","Content-Type":"image/webp",Vary:"Cookie"}});
  }
  return json(r);
  }catch(e){console.error("Todo API failure",e?.name||"Error");return fail(e.status===413?"Request too large":"Service unavailable. Please try again.",e.status===413?413:503)}
