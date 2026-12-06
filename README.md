@@ -71,3 +71,7 @@ src/worker.js    Authentication and database API
 database/        Supabase schema template
 wrangler.jsonc   Worker configuration
 ```
+
+## Sign-in and concurrent editing
+
+Configure a Cloudflare Turnstile managed widget for your deployment hostname. Set its site key and secret using the Worker environment bindings `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET`. Never commit the secret. Native POST sign-in verifies the Turnstile token, hostname and action server-side, then sets a signed HttpOnly Secure session cookie. Remember me retains the cookie for 30 days; otherwise it is a browser-session cookie (server expiry 24 hours). Multiple sessions, including sessions for the same username, are supported. Signing out clears cookies in that browser only. Workspace updates use optimistic revisions; the client retries non-overlapping changes against the latest revision, while conflicting edits are reported. Browser password manager prompts are controlled by the browser.
