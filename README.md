@@ -4,16 +4,17 @@ A clean, shared to-do and project management workspace for small teams. Built wi
 
 ## Features
 
-- One shared team workspace and color-coded projects
-- Task creation, editing, deletion, status, priorities, due dates and labels
-- Assign tasks to either of two configured team members
-- Personal, today, upcoming and project views
-- List, drag-and-drop Kanban and monthly calendar views
-- Checklists, task comments, activity history and team workload
-- Completion progress bars, overdue counts, search, filters and sorting
-- Automatic background refresh every 20 seconds, manual refresh and revision-based conflict detection
-- JSON export, responsive layout, light/dark themes and keyboard shortcuts (N and /)
+- One shared team task list, with project lists and a Today view
+- Quick task entry, completion checkboxes, and a progress bar
+- Rename, edit, and delete tasks; assign tasks and set due dates
+- Create, rename, recolor, and delete projects; deleted projects leave their tasks in All tasks
+- Optional task notes, priorities, labels, checklists, and comments
+- Search and filter by assignee; export workspace data as JSON
+- Light, dark, and system appearance, saved in the browser
+- Responsive layout, keyboard shortcuts (N and /), and automatic refresh every 20 seconds
 - Server-side username/password login and signed, HttpOnly session cookies
+
+The list-first interface takes inspiration from open-source task managers such as [Vikunja](https://github.com/go-vikunja/vikunja) and small quick-add to-do apps. No third-party application code is incorporated.
 
 ## Architecture
 
