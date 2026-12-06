@@ -37,3 +37,23 @@ dialog{width:min(510px,94vw);max-height:92dvh;padding:23px;background:var(--pane
 body:has(#app aside.open){overflow:hidden}
 #app .header-right>[data-theme-picker]{display:none}
 #app .header-right{gap:6px}#app main>header{padding-top:env(safe-area-inset-top);height:calc(48px + env(safe-area-inset-top))}}
+
+/* Short, keyboard-friendly account steps; use the same palette in both themes. */
+.account-dialog .wizard [hidden]{display:none!important}
+.account-dialog .wizard,.wizard-group,.wizard [data-wizard-finish]{display:grid;gap:14px;min-width:0}
+.wizard-header{display:grid;gap:8px;padding:14px;border-radius:12px;background:var(--accent-bg);min-width:0}
+.wizard-step{font-size:12px;font-weight:700;color:var(--accent)}
+.wizard-track{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:0 0 3px}
+.wizard-track i{height:3px;border-radius:3px;background:var(--border)}
+.wizard-track i.reached{background:var(--accent)}
+.account-dialog .wizard-header h3{margin:0;font-size:clamp(17px,4vw,21px);line-height:1.2;outline:none}
+.wizard-header p,.field-hint{margin:0;font-size:13px;line-height:1.4;color:var(--muted)}
+.field-hint{margin-top:5px}
+.wizard-actions{display:flex;justify-content:space-between;gap:10px}
+.wizard-actions .primary{margin-left:auto}
+.wizard-actions button,.wizard [data-wizard-finish]>.primary{min-height:44px}
+.wizard .question-row{padding:0;border:0;gap:12px;min-width:0}
+.wizard .question-row label,.wizard .question-row select{min-width:0}
+.wizard .question-row select{font-size:14px}
+.wizard [data-wizard-finish]>.primary{width:100%}
+@media(max-width:600px){.account-dialog .wizard input,.account-dialog .wizard select{font-size:16px}}

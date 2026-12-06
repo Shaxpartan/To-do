@@ -49,7 +49,7 @@ begin
  if not todo_v2.rate('register-ip:'||ip,5,3600) or not todo_v2.rate('register-global',60,3600) then return todo_v2.fail('Registration limit reached',429);end if;
  if a.id is not null then return todo_v2.fail('Username unavailable',409);end if;
  if (select count(*) from todo_v2.accounts)>=10000 then return todo_v2.fail('Registration capacity reached',429);end if;
- if not todo_v2.valid_password(pw) then return todo_v2.fail('Password must be 15–128 characters');end if;
+ if not todo_v2.valid_password(pw) then return todo_v2.fail('Password must be 8–128 characters');end if;
  q:=todo_v2.setup_questions(p->'questions');if q is null then return todo_v2.fail('Provide 3–5 different questions and answers');end if;
  code:=encode(extensions.gen_random_bytes(24),'hex');
  insert into todo_v2.accounts(username,display_name,password_hash,recovery,recovery_hash) values(n,btrim(p->>'username'),todo_v2.hash_password(pw),q,todo_v2.sha(code)) on conflict(username) do nothing returning * into a;
@@ -153,7 +153,7 @@ begin
  select * into a from todo_v2.accounts where id=a.id for update;
  pw:=p->>'currentPassword';
  if not todo_v2.check_password(pw,a.password_hash) and not(a.legacy_password and (todo_v2.check_password(pw||',',a.password_hash) or (right(pw,1)=',' and todo_v2.check_password(left(pw,-1),a.password_hash)))) then return todo_v2.fail('Incorrect current password');end if;
- if not todo_v2.valid_password(p->>'password') then return todo_v2.fail('Password must be 15–128 characters');end if;
+ if not todo_v2.valid_password(p->>'password') then return todo_v2.fail('Password must be 8–128 characters');end if;
  q:=todo_v2.setup_questions(p->'questions');if q is null then return todo_v2.fail('Provide 3–5 different questions and answers');end if;
  code:=encode(extensions.gen_random_bytes(24),'hex');
  update todo_v2.accounts set password_hash=todo_v2.hash_password(p->>'password'),recovery=q,recovery_hash=todo_v2.sha(code),legacy_password=false,activation_hash=null,activation_until=null where id=a.id;

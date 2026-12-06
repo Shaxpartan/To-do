@@ -102,7 +102,7 @@ Run the database storage and API tests in a test database. Register, save your r
 
 ## Security and limits
 
-- Username/password accounts, mandatory 3–5 custom or template security questions, and a separate recovery code. Passwords must be 15–128 characters; passwords and normalized answers are salted and hashed.
+- Username/password accounts, mandatory 3–5 custom or template security questions, and a separate recovery code. Passwords must be 8–128 characters; passwords and normalized answers are salted and hashed.
 - Turnstile, HTTPS, host-only HttpOnly cookies, independent sessions, origin checks and private database tables.
 - Owners and admins manage teams; editors can modify tasks; viewers are read-only. Platform admins manage accounts, not unrelated personal content.
 - Teams are private unless discovery is enabled. Invite links are expiring, revocable and limited-use. Team presence is on by default, with a three-second expiry and an admin toggle.

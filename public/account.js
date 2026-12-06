@@ -11,7 +11,7 @@ function button(label,fn,klass="secondary"){const b=document.createElement("butt
 function line(root,text,...buttons){const d=document.createElement("div"),s=document.createElement("span");s.textContent=text;d.append(s,...buttons);root.append(d);return d}
 function listEmpty(root,text){if(!root.children.length){const p=document.createElement("p");p.className="muted small-copy";p.textContent=text;root.append(p)}}
 async function copy(id){const i=$(id);try{await navigator.clipboard.writeText(i.value)}catch{i.select()}}
-function setup(required=false){open("#setupDialog");const d=$("#setupDialog"),f=$("#setupForm");f.reset();rec().initQuestions(f);d.querySelector("[data-close]").classList.toggle("hidden",required);d.dataset.required=String(required)}
+function setup(required=false){open("#setupDialog");const d=$("#setupDialog"),f=$("#setupForm");f.reset();rec().initQuestions(f);rec().stepForm(f,{setup:true});d.querySelector("[data-close]").classList.toggle("hidden",required);d.dataset.required=String(required)}
 $("#setupDialog").addEventListener("cancel",e=>{if(e.currentTarget.dataset.required==="true")e.preventDefault()});
 $("#setupLogout").onclick=async()=>{try{await api("logout",{})}finally{location.reload()}};
 $("#setupForm").onsubmit=run("#setupDialog",async e=>{const f=e.currentTarget,p=formData(f);p.questions=rec().questions(f);const out=await api("setup",p);f.reset();$("#setupDialog").close();rec().showCode(out.recoveryCode,()=>location.reload())});

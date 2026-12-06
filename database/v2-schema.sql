@@ -27,7 +27,7 @@ revoke all on all tables in schema todo_v2 from public,anon,authenticated;
 do $$declare n text;begin foreach n in array array['accounts','spaces','memberships','sessions','invites','rate_limits','config'] loop execute format('alter table todo_v2.%I enable row level security',n);end loop;end$$;
 create function todo_v2.fail(msg text,status int default 400) returns jsonb language sql immutable set search_path='' as $$select jsonb_build_object('error',msg,'status',status)$$;
 create function todo_v2.sha(t text) returns text language sql immutable strict set search_path='' as $$select encode(sha256(convert_to(t,'UTF8')),'hex')$$;
-create function todo_v2.valid_password(t text) returns boolean language sql immutable set search_path='' as $$select coalesce(length(t) between 15 and 128,false)$$;
+create function todo_v2.valid_password(t text) returns boolean language sql immutable set search_path='' as $$select coalesce(length(t) between 8 and 128,false)$$;
 create function todo_v2.hash_password(t text) returns text language sql volatile strict set search_path='' as $$select extensions.crypt(todo_v2.sha(t),extensions.gen_salt('bf',12))$$;
 create function todo_v2.check_password(t text,h text) returns boolean language sql stable set search_path='' as $$select coalesce(length(t)<=128 and extensions.crypt(todo_v2.sha(t),h)=h,false)$$;
 create function todo_v2.rate(k text,lim int,seconds int,weight int default 1) returns boolean language plpgsql set search_path='' as $$
