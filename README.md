@@ -37,8 +37,8 @@ A self-hosted task manager with a private space for personal work and separate s
 
 ### Teams and backups
 
-- Switch between **Personal** and the teams you belong to. **Browse teams** is separate from the current team's settings, members, and invites.
-- Teams are private by default. Owners and admins can enable discovery, where new members join as viewers. Invite links preview the team name, photo, and member count before sign-in. Opening a preview doesn’t use up the link. Admins can copy active links, set a use limit, or revoke them.
+- Switch between **Personal** and the teams you belong to. Use **Reorder projects** in the sidebar or **All tasks** to change the same saved order. **Browse teams** is separate from the current team's settings.
+- Teams are private by default. Owners and admins can turn on **Make team public** so people can find it under **Public teams** and join to look without editing. Invite links preview the team name, photo, and member count before sign-in. Opening a preview doesn’t use up the link. Admins can copy active links, set a use limit, or revoke them.
 - Team presence shows teammates with the same team open. It's on by default for teams, can be turned off, and never applies to Personal.
 - Download a JSON backup of **Personal**, a selected **Team**, one **Project**, or **All data**. Choose a team without switching to it first. Import a team or project backup into **Personal**, an editable **Team**, or a specific **Project**. Imports add copies and preserve subtasks; they don't restore credentials, membership permissions, or invitations. Full account backups restore into private copies instead of merging into a selected team.
 

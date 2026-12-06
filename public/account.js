@@ -59,21 +59,34 @@ $("#joinTeamForm").onsubmit=run("#teamDialog",e=>{location.assign(link("invite",
 const TEAM_SETTINGS="#teamSettingsDialog";
 const teamPanelButtons=[...document.querySelectorAll("[data-team-panel]")];
 let discoveryRun=0;
+function paintPublicTeams(other=[]){
+ const root=$("#discoverList"),s=state();root.replaceChildren();
+ const joined=(s?.spaces||[]).filter(t=>!t.personal&&t.discoverable);
+ for(const t of joined){
+  const item=line(root,t.name,button(t.id===s.spaceId?"Current team":"Open",async()=>{
+   if(t.id===space())$("#teamDialog").close();else await app().switchSpace(t.id);
+  }));
+  const note=document.createElement("small");note.className="public-joined";note.textContent="You’re in";item.firstElementChild.append(note);
+ }
+ const known=new Set(joined.map(t=>t.id));
+ for(const t of other){if(known.has(t.id))continue;
+  line(root,t.name,button("Join",run("#teamDialog",async()=>{
+   if(!confirm("Join "+t.name+"? You can see its tasks, but you can’t edit them."))return;
+   const v=await api("discover_join",{spaceId:t.id});await app().switchSpace(v.spaceId);
+  })));
+ }
+}
 async function discover(){
  const root=$("#discoverList"),runId=++discoveryRun;
- root.replaceChildren();listEmpty(root,"Finding teams…");
+ paintPublicTeams();listEmpty(root,"Looking for public teams…");
  try{
   const r=await api("discover",{},"GET");
   if(runId!==discoveryRun)return;
-  root.replaceChildren();
-  for(const t of r.teams||[])line(root,t.name,button("Join",run("#teamDialog",async()=>{
-   if(!confirm("Join "+t.name+" as a viewer?"))return;
-   const v=await api("discover_join",{spaceId:t.id});await app().switchSpace(v.spaceId);
-  })));
-  listEmpty(root,"No public teams right now. Have an invitation? Use Join by link.");
+  paintPublicTeams(r.teams||[]);
+  listEmpty(root,"No public teams yet. If you have an invite, use Join by link.");
  }catch{
   if(runId!==discoveryRun)return;
-  root.replaceChildren();line(root,"Could not load teams.",button("Try again",discover));
+  paintPublicTeams();line(root,"Couldn’t load more teams.",button("Try again",discover));
  }
 }
 function showTeamPanel(name){
@@ -260,7 +273,7 @@ function teamSettings(){
  hidden("#teamDanger",!manager);$("#inviteList").replaceChildren();recentInvite=null;
  $("#teamDanger").open=false;$(".team-bans").open=false;inviteNotice("");
  if(manager){
-  const f=$("#teamSettingsForm");f.elements.name.value=s.spaceName;f.elements.discoverable.checked=!!s.discoverable;f.elements.presence.checked=!!s.presenceEnabled;
+  const f=$("#teamSettingsForm");f.elements.name.value=s.spaceName;f.elements.discoverable.checked=!!s.discoverable;f.elements.presence.checked=!!s.presenceEnabled;txt("#publicTeamStatus",publicTeamText(!!s.discoverable));
   const invite=$("#inviteForm");invite.reset();invite.elements.role.querySelector('[value="admin"]').disabled=s.role!=="owner";
   const del=$("#deleteTeamForm");del.reset();del.querySelector("button").disabled=true;txt("#deleteTeamName",s.spaceName);
   resetTeamPhoto(s);renderMembers();showSettingsPanel("general");
@@ -270,9 +283,26 @@ $(".team-bans").addEventListener("toggle",e=>{if(e.currentTarget.open&&$(TEAM_SE
 $("#manageTeams").onclick=()=>teams();
 $("#currentTeamSettings").onclick=teamSettings;
 $("#createTeamForm").onsubmit=run("#teamDialog",async e=>{const form=e.currentTarget,p=formData(form);p.discoverable=form.elements.discoverable.checked;const r=await api("team_create",p);form.reset();await app().switchSpace(r.spaceId)});
+const publicTeamText=on=>on?"Your team is listed under Public teams.":"Your team is hidden from Public teams.";
+$("#teamSettingsForm").elements.discoverable.onchange=async e=>{
+ const control=e.currentTarget,s=state(),sid=s?.spaceId,next=control.checked,previous=!!s?.discoverable;
+ if(!canManage()||!sid){control.checked=previous;return}
+ control.disabled=true;txt("#publicTeamStatus","Saving…");
+ try{
+  await api("team_settings",{spaceId:sid,discoverable:next});
+  if(space()===sid){
+   const current=state();current.discoverable=next;
+   const memberSpace=current.spaces?.find(t=>t.id===sid);if(memberSpace)memberSpace.discoverable=next;
+   txt("#publicTeamStatus",publicTeamText(next));
+   await app().refresh();
+  }
+ }catch{
+  if(space()===sid){control.checked=previous;txt("#publicTeamStatus","Didn’t save. Try again.")}
+ }finally{control.disabled=false}
+};
 $("#teamSettingsForm").onsubmit=run(TEAM_SETTINGS,async e=>{
  const f=e.currentTarget;if(!canManage())return;
- await api("team_settings",{spaceId:space(),name:f.elements.name.value,discoverable:f.elements.discoverable.checked,presence:f.elements.presence.checked});
+ await api("team_settings",{spaceId:space(),name:f.elements.name.value,presence:f.elements.presence.checked});
  await app().refresh();const s=state();if(s){
   txt("#currentTeamName",s.spaceName+" settings");txt("#deleteTeamName",s.spaceName);$("#deleteTeamForm").reset();$("#deleteTeamForm button").disabled=true;
  }

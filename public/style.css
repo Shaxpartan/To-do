@@ -548,3 +548,6 @@ details[open]>.disclosure-button .when-open{display:inline}
 .ban-list-control .ban-hide,details[open] > .ban-list-control .ban-show{display:none}
 details[open] > .ban-list-control .ban-hide{display:inline}
 .team-danger-control .ban-list-icon{color:var(--red)}
+
+.public-joined{display:block;color:var(--muted);font-size:11px;margin-top:3px}
+.workspace-settings .team-toggles .public-team-status{min-height:1.25em;margin:0;padding-inline:2px}
