@@ -565,3 +565,13 @@ details[open] > .ban-list-control .ban-hide{display:inline}
 .todo-confirm-actions button{min-height:42px}
 #todoConfirmAccept.is-danger{background:#b4233c;color:#fff}
 #todoConfirmAccept.is-danger:hover{background:#961c32}
+
+/* Add tasks where the work is, without cloning the draft form. */
+.task-section .project-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line)}
+.task-section .project-section-head h2{min-width:0;overflow-wrap:anywhere;border:0;padding:10px 0;line-height:1.35}
+.project-task-add{flex:none;width:38px;min-height:36px;margin-inline-end:28px;color:var(--accent)}
+.project-task-add:hover{background:var(--accent-bg)}
+#composerHome{display:none}
+#quickAdd.anchored-composer{margin:8px 0 12px}
+#quickAdd #composerError:empty{display:none}
+@media(max-width:700px){.project-task-add{width:42px;min-height:42px;margin-inline-end:25px}}
