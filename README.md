@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="public/social-preview.png" alt="Overspill Todo — One shared workspace. Make progress together." width="100%">
+  <img src="docs/images/overspill-todo-light.webp" alt="Overspill Todo workspace preview in light mode" width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/images/overspill-todo-dark.webp" alt="Overspill Todo workspace preview in dark mode" width="100%">
 </p>
 
 <p align="center">
@@ -27,7 +31,7 @@ Built by Overspill with a lightweight, dependency-free frontend and a server-bac
   <img src="docs/images/light.png" alt="Overspill Todo shared workspace with project groups and task progress" width="100%">
 </picture>
 
-<details>
+<details open>
 <summary>See both appearances</summary>
 
 | Light | Dark |
