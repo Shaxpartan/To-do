@@ -6,119 +6,110 @@
   <img src="docs/images/overspill-todo-dark.webp" alt="Overspill Todo workspace preview in dark mode" width="100%">
 </p>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/JavaScript-Vanilla-6c74ff?style=flat-square&logo=javascript&logoColor=white" alt="Vanilla JavaScript">
-  <img src="https://img.shields.io/badge/Cloudflare-Workers-f38020?style=flat-square&logo=cloudflare&logoColor=white" alt="Cloudflare Workers">
-  <img src="https://img.shields.io/badge/Supabase-PostgreSQL-34a97b?style=flat-square&logo=supabase&logoColor=white" alt="Supabase">
-  <img src="https://img.shields.io/badge/Appearance-Light%20%2F%20Dark-5559d8?style=flat-square" alt="Light and dark appearance">
-</p>
-
-<p align="center">
-  <a href="https://todo.overspill.net">Open To Do</a> · <a href="#workspace">Workspace</a> · <a href="#features">Features</a> · <a href="#architecture">Architecture</a> · <a href="#setup">Setup</a> · <a href="#security">Security</a>
-</p>
-
 # Overspill Todo
 
-A focused task workspace for teams that want to get things done together. Create projects, organize tasks, track progress, and collaborate without the noise of a sprawling dashboard.
+A self-hosted task manager with a private space for personal work and separate spaces for teams. Make a quick list in your browser, or sign in to share projects and keep tasks in sync across devices.
 
-Built by Overspill with a lightweight, dependency-free frontend and a server-backed shared workspace.
+[Open Todo](https://todo.overspill.net/) · [Features](#features) · [Team permissions](#team-permissions) · [Self-host](#self-host)
 
 ## Workspace
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/light.png">
-  <img src="docs/images/light.png" alt="Overspill Todo shared workspace with project groups and task progress" width="100%">
-</picture>
+<img src="docs/images/dark.png" alt="Overspill Todo workspace in dark mode" width="100%">
 
-<details open>
-<summary>See both appearances</summary>
-
-| Light | Dark |
-| :---: | :---: |
-| ![Light appearance](docs/images/light.png) | ![Dark appearance](docs/images/dark.png) |
-
-</details>
-
-*Screenshots are captured from the application with fictional demonstration data.*
+<img src="docs/images/light.png" alt="Overspill Todo workspace in light mode" width="100%">
 
 ## Features
 
-| Organize | Collaborate |
-| --- | --- |
-| Project groups with customizable colors | Shared tasks and assignments |
-| Drag to reorder or move tasks between projects | Independent sessions on multiple devices |
-| Inbox, Today, Upcoming, and All tasks | Automatic shared-state refresh and conflict handling |
-| Completion tracking without hiding finished tasks | Notes, comments, checklists, and progress |
-| Threaded subtasks with independent completion and drag ordering | Subtasks follow their parent when moved between projects |
-| Inline task creation, due dates, priority and search | Scoped project, workspace and account backups |
-| Private personal tasks and multiple teams | Invite links, discovery and owner/admin/editor/viewer roles |
-| Self-service registration and optimized WebP avatars | Optional team presence, enabled by default |
+### Tasks and projects
 
-Light, dark, and system appearance; responsive desktop and mobile layouts; branded home-screen shortcuts named To Do; keyboard shortcuts (`N` to create a task, `/` to search, and arrow keys on drag handles to reorder).
+- Capture tasks inline, or find work through **Inbox**, **Today**, **Upcoming**, and **All tasks**. Filter by assignee or search by text.
+- Group work by project, set priorities and due dates, and add descriptions, checklists, or comments.
+- Break work into threaded subtasks with independent completion. Drag to reorder items or move tasks between projects; subtasks follow their parent.
+- See completed tasks and project progress without losing the history of what got done.
+- Use light, dark, or system appearance on desktop or mobile. Add a home-screen shortcut, or press `N` to add a task and `/` to search.
+
+### Guest and accounts
+
+- **Continue as guest** starts immediately, with no account or recovery questions. Guest tasks and projects stay in that browser; guests can't create or join teams.
+- Create a new account to bring guest tasks and projects into its private **Personal** space. Signing in to an existing account doesn't import guest data. Guest data isn't synced and can be lost if browser storage is cleared.
+- Register with a username and a password of 8–128 characters. Set three recovery questions, with room for two optional ones. Copy or download the one-time recovery code as a text file and keep it somewhere private.
+- Manage your profile picture, appearance, and password and recovery settings separately from team settings.
+
+### Teams and backups
+
+- Switch between **Personal** and the teams you belong to. **Browse teams** is separate from the current team's settings, members, and invites.
+- Teams are private by default. Owners and admins can enable discovery, where new members join as viewers. Invite links can expire, be revoked, and have a use limit.
+- Team presence shows teammates with the same team open. It's on by default for teams, can be turned off, and never applies to Personal.
+- Download a JSON backup of **Personal**, a selected **Team**, one **Project**, or **All data**. Choose a team without switching to it first. Imports add copies instead of overwriting tasks; they don't restore credentials, membership permissions, or invitations.
+
+### Inbox reminders and sync
+
+- Inbox shows an unread count for approaching deadlines. Reminders stay in the app, group by task, and don't send email or push notifications.
+- On refresh, Todo checks your session before deciding whether to show sign-in. Hover, focus, or tap the sync icon for an explanation of its status.
+
+## Team permissions
+
+| Role | What it can do |
+| --- | --- |
+| Owner | Edit tasks, manage settings and invitations, manage roles and bans, or delete the team. |
+| Admin | Edit tasks, manage settings and invitations, moderate editors and viewers, or delete the team. Admins can't remove or ban owners or other admins. |
+| Editor | Add and edit tasks and projects. |
+| Viewer | Read team tasks and projects without changing them. |
+
+Editors and viewers can leave a team. Owners and admins cannot leave using **Leave team**. A kick removes membership; a ban also blocks rejoining through discovery and invites until lifted. Deleting a team requires its exact name and removes it from normal app access without immediately erasing its stored data. Platform administration is separate from team ownership and doesn't grant access to other users' private Personal spaces.
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  A[Browser] -->|HTTPS / secure cookie| B[Cloudflare Worker]
-  B -->|Server-side verification| C[Turnstile]
-  B -->|Authorized REST requests| D[(Supabase)]
-  E[Second device] -->|Independent session| B
-```
+The frontend is plain HTML, CSS, and JavaScript. **Cloudflare Workers** serves assets, verifies Turnstile, and handles authenticated API requests. **Supabase Postgres** stores accounts, sessions, memberships, and task data. Signed-in clients periodically refresh shared state and use revision checks to keep concurrent changes from silently overwriting each other. Guest data is stored locally without a workspace API write.
 
-No frontend framework or build pipeline is required. The Worker serves static assets, verifies sign-in, manages opaque, database-backed session cookies, and mediates workspace access. Supabase stores shared data with revision checks. Non-overlapping concurrent edits are rebased on the latest revision; conflicting edits are reported instead of silently overwritten.
+## Self-host
 
-## Setup
+### 1. Prepare the database
 
-### 1. Database
-
-Create a Supabase project with pgcrypto in the extensions schema. Run `database/v2-schema.sql`, then `database/v2-api.sql` once. Generate a random access secret (for example `openssl rand -hex 32`). Compute its SHA-256 digest and set the private configuration:
+For a **fresh** Supabase project, enable `pgcrypto` in the `extensions` schema. Run [`v2-schema.sql`](database/v2-schema.sql), followed by [`v2-api.sql`](database/v2-api.sql). Generate a random server secret, for example with `openssl rand -hex 32`, and store its SHA-256 digest in the database:
 
 ```sql
-insert into todo_v2.config(key,value)
-values ('db_secret_sha256','REPLACE_WITH_SHA256_HEX');
+insert into todo_v2.config (key, value)
+values ('db_secret_sha256', 'REPLACE_WITH_SHA256_HEX');
+
 grant execute on function public.todo_v2_api(text,jsonb,text,text) to anon;
 ```
 
-If a custom API pre-request hook is installed, allow only the POST RPC path with the correct secret. Do not expose internal tables. Existing deployments require a separate migration; do not run the legacy schema over existing data.
+Keep the internal tables private. If a custom pre-request hook is installed, allow only the Todo POST RPC path with the correct server secret; leave other rules intact.
 
-### 2. Cloudflare
+**Existing instance?** Back up the database and check what has already been applied before making changes. Don't replay the fresh-install schema on an existing database. A compatible v2 database can use the [password minimum](database/v2-password-minimum.sql) and [team moderation](database/v2-team-moderation.sql) migrations if it still needs them. The team migration checks the existing function definitions before updating them. A v1 deployment needs a separate account and workspace cutover; see the [enterprise upgrade notes](docs/enterprise-upgrade.md).
 
-Create a Worker and a managed Turnstile widget scoped to your deployment hostname. Set these bindings through the dashboard or Wrangler secrets:
+### 2. Configure Cloudflare
 
-| Binding | Purpose |
+Use a Turnstile widget for your deployment hostname. New accounts are stored in Postgres; no fixed username, password, or session-signing variables are needed. Set these Worker bindings through Wrangler or the Cloudflare dashboard:
+
+| Binding | Value |
 | --- | --- |
-| `DB_URL`, `DB_KEY` | Supabase URL and publishable key |
-| `DB_SECRET` | Private access secret |
-| `TURNSTILE_SITE_KEY` | Public widget key |
-| `TURNSTILE_SECRET` | Server verification secret |
+| `DB_URL` | Supabase project URL |
+| `DB_KEY` | Supabase publishable key |
+| `DB_SECRET` | The original server secret, not its digest |
+| `TURNSTILE_SITE_KEY` | Turnstile site key |
+| `TURNSTILE_SECRET` | Turnstile server secret |
 
-The provided Wrangler configuration defines the API and authentication rate-limit bindings. Deploy with `npx wrangler deploy`. No fixed account credentials are required on a fresh install. Register through the UI; to designate the first platform administrator, the database operator can set `platform_admin=true` on the intended registered account after verifying its identity.
+[`wrangler.jsonc`](wrangler.jsonc) defines the asset and rate-limit bindings. From the repository root, run `npx wrangler deploy`, then point your hostname at the Worker. Register through the app. If you need a platform administrator, verify the account's identity before setting `platform_admin=true` on that account.
 
-### 3. Verify
+### 3. Verify the deployment
 
-Run the database storage and API tests in a test database. Register, save your recovery code, create a team, invite an independent account and verify its role. Check personal isolation, expired/revoked invitations, backups, concurrent edits and rate limits before accepting production traffic.
+Run the [storage](database/v2-storage-test.sql), [API](database/v2-api-test.sql), and [moderation](database/v2-team-moderation-test.sql) tests in a test database. Check signup and recovery, two separate users' Personal spaces, cross-team authorization, invite expiration and revocation, and a backup export/import cycle before inviting your team.
 
-## Security and limits
+## Security and operating limits
 
-- Username/password accounts, mandatory 3–5 custom or template security questions, and a separate recovery code. Passwords must be 8–128 characters; passwords and normalized answers are salted and hashed.
-- Turnstile, HTTPS, host-only HttpOnly cookies, independent sessions, origin checks and private database tables.
-- Owners and admins manage teams; editors can modify tasks; viewers are read-only. Platform admins manage accounts, not unrelated personal content.
-- Teams are private unless discovery is enabled. Invite links are expiring, revocable and limited-use. Team presence is on by default, with a three-second expiry and an admin toggle.
-- Initial limits: 5 registrations/hour/IP, 60/hour globally; 5 teams/day/account, 10 owned teams, 50 team memberships, 100 members/team, 200 projects and 3,000 tasks/workspace, 1 MB workspace data, 1,000 new tasks and 100 projects/day/account, 5 imports and 10 exports/hour. Edge and account request limits apply as well.
-- Imports add copies with fresh IDs. Account backups do not contain credentials, recovery secrets, invitations or membership privileges. Avatar uploads are limited to optimized 256px WebP.
+Signed-in sessions use HTTPS and host-only, HttpOnly cookies. The server checks request origins and workspace roles. Passwords and normalized recovery answers are salted and hashed. Keep recovery codes and exported files private, and set up database backups for your deployment.
 
-This is a multi-team application with bounded storage and polling-based synchronization, not a certified enterprise service. Independently audit authentication and authorization, monitor usage and database performance, and configure backups before wider rollout.
+| Area | Default limits |
+| --- | --- |
+| Teams | 10 owned teams, 50 team memberships per account, 100 members per team |
+| Workspace | 200 projects, 3,000 tasks, 1 MB of workspace JSON |
+| Imports and exports | 5 imports and 10 exports per account per hour |
+| Registration | 5 attempts per IP per hour, 60 per hour globally |
 
-## Project layout
+Edge, account, and mutation limits also apply. These are operational defaults, not a capacity guarantee. Review access controls, backups, and database usage for your environment.
 
-```text
-public/            Application interface, styles, scripts and branding
-src/worker.js      Authentication and workspace API
-database/          Supabase schema template
-docs/images/       Application screenshots
-wrangler.jsonc     Worker configuration
-```
+---
 
-<p align="center"><img src="public/overspill-mark.svg" width="42" alt="Overspill mark"><br><strong>Overspill Todo</strong><br><sub>Useful technology, built with intent.</sub></p>
+[Overspill](https://overspill.net/)

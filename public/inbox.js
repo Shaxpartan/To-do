@@ -1,0 +1,82 @@
+(()=>{
+"use strict";
+const el=id=>document.getElementById(id), day=86400000, max=20;
+const variants={
+  overdue:[
+    "This is past due. Decide whether to finish it or pick a new date.","Missed the deadline? Set the next realistic checkpoint.","Behind schedule. Identify the smallest step you can finish now.","Overdue: check whether this is still worth doing.","This slipped. Check whether it’s blocking another task.","This deadline passed. Make a plan before it slips again.","Past due: update anyone who’s waiting on it.","Still open after the due date. Reschedule it or close it out.","Give this overdue task a new owner or a new plan if needed.","A missed due date is a good time to trim this task’s scope."
+  ],
+  today:[
+    "Due today. Check what’s left before calling it done.","Reserve time for this before the day fills up.","On today’s list. Is anything blocking the finish?","Due today: share an update if the deadline is at risk.","Do the part someone else needs first.","This is due today. Start with the next concrete step.","Review the checklist before you wrap up.","Check whether you’ll need a hand to get this done today.","A deadline today is a good reason to move this up the list.","Due today. If priorities changed, set a date you can keep."
+  ],
+  tomorrow:[
+    "Due tomorrow. Is there something you can prep now?","Leave yourself a clear first step for tomorrow.","Check inputs and access before tomorrow’s deadline.","Due tomorrow. Put a work block on your calendar if needed.","Need feedback to finish? Ask before tomorrow.","Confirm who’s doing what before tomorrow.","This is due tomorrow. Break off anything you can finish now.","Plan time to check the work, not just do it.","Due tomorrow. Make sure dependencies are moving.","Leave this somewhere easy to find when you start tomorrow."
+  ],
+  soon:[
+    "Due in two days. Pick your next step.","Two days left. Check if anyone else needs to weigh in.","Look at the requirements now, not on the due date.","Due in two days: make time for a final check.","Start any part that could take longer than expected.","Check for a blocker while there’s still time to solve it.","Two days out. Split this into smaller steps if it feels too big.","Schedule this around anything that’s already due sooner.","Confirm that the deadline still fits the work.","If this depends on another task, check its progress."
+  ],
+  upcoming:[
+    "Three days left. Put this on your radar.","Due in three days. Do you have everything you need to start?","Check the scope while there’s still room to adjust.","Those three days will go fast. Choose when to start.","If this needs a handoff, plan it before the due date.","Read the notes so there are no surprises later.","Make a small start now if it’ll make the finish easier.","Check the owner and deadline before planning your week.","Give any slow dependencies a head start.","Make sure there’s enough room to finish and review."
+  ]
+};
+const trigger=el("inboxReminders"),badge=el("inboxBadge"),dialog=el("reminderDialog"),
+ summary=el("reminderSummary"),list=el("reminderList"),readAll=el("reminderReadAll");
+const dayKey=()=>{const d=new Date();return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/day};
+const dayNumber=v=>{
+ if(typeof v!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(v))return NaN;
+ const time=Date.parse(v+"T00:00:00Z");
+ return Number.isFinite(time)&&new Date(time).toISOString().slice(0,10)===v?time/day:NaN;
+};
+const hash=v=>Array.from(v).reduce((n,c)=>(Math.imul(n,31)+c.charCodeAt(0))>>>0,0);
+let state=null, key="", seen=new Set(), items=[];
+function getSeen(k){
+ try{const raw=JSON.parse(localStorage.getItem(k)||"[]");return new Set(Array.isArray(raw)?raw.filter(x=>typeof x==="string"):[])}
+ catch{return new Set()}
+}
+function makeItems(s){
+ const now=dayKey();
+ return (s?.data?.tasks||[]).filter(t=>t.status!=="Done"&&t.id).map(task=>{
+   const distance=dayNumber(task.due)-now;if(!Number.isFinite(distance)||distance>3)return null;
+   const stage=distance<0?"overdue":distance===0?"today":distance===1?"tomorrow":distance===2?"soon":"upcoming";
+   const id=JSON.stringify([task.id,task.due,stage]),options=variants[stage];
+   return {task,distance,id,message:options[hash(id)%options.length],when:distance<0?"Overdue":distance===0?"Due today":distance===1?"Due tomorrow":"Due in "+distance+" days"};
+ }).filter(Boolean).sort((a,b)=>a.distance-b.distance||String(a.task.id).localeCompare(String(b.task.id)));
+}
+function mark(ids){
+ if(!key)return;
+ for(const id of ids){seen.delete(id);seen.add(id)}
+ if(seen.size>8000)seen=new Set([...seen].slice(-8000));
+ try{localStorage.setItem(key,JSON.stringify([...seen]))}catch{}
+}
+function render(s){
+ state=s;
+ const nextKey=s?"overspill-todo-inbox-v1:"+JSON.stringify([s.guest?"guest":"account",s.guest?"":String(s.user||"").normalize("NFKC").toLowerCase(),s.spaceId||""]):"";
+ if(nextKey!==key){key=nextKey;seen=key?getSeen(key):new Set()}
+ items=makeItems(s);
+ const count=items.reduce((total,i)=>total+Number(!seen.has(i.id)),0);
+ trigger.setAttribute("aria-label",count?"Due-date reminders, "+count+" unread":"Due-date reminders");
+ badge.textContent=count>99?"99+":String(count);badge.classList.toggle("hidden",count===0);
+ if(dialog.open)renderList();
+}
+function renderList(){
+ const unread=items.filter(i=>!seen.has(i.id));
+ const ordered=[...unread,...items.filter(i=>seen.has(i.id))];
+ summary.textContent=items.length?unread.length+" unread · "+(items.length>max?"Showing "+max+" of ":"")+items.length+" due soon or overdue":"You’re caught up. Unfinished tasks appear here three days before they’re due.";
+ list.replaceChildren();
+ for(const i of ordered.slice(0,max)){
+  const row=document.createElement("li"),b=document.createElement("button"),tag=document.createElement("span"),
+  title=document.createElement("strong"),detail=document.createElement("span");
+  b.type="button";b.className=seen.has(i.id)?"reminder-row":"reminder-row unread";
+  tag.className="reminder-when";tag.textContent=i.when;title.textContent=i.task.title||"Untitled task";detail.textContent=i.message;
+  b.append(tag,title,detail);b.onclick=()=>{mark([i.id]);dialog.close();render(state);document.getElementById("sidebar").classList.remove("open");window.todoApp?.openReminderTask(i.task.id)};
+  row.append(b);list.append(row);
+ }
+ readAll.disabled=!unread.length;readAll.classList.toggle("hidden",!unread.length);
+}
+trigger.onclick=()=>{dialog.showModal();render(state)};
+readAll.onclick=()=>{mark(items.map(i=>i.id));render(state)};
+dialog.querySelector("[data-close]").onclick=()=>dialog.close();
+window.addEventListener("storage",e=>{if(key&&e.key===key){seen=getSeen(key);render(state)}});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&state)render(state)});
+setInterval(()=>{if(!document.hidden&&state?.guest)render(state)},60000);
+window.todoReminders={render};
+})();
