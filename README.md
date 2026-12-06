@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="public/social-preview.png" alt="Overspill Todo — One shared workspace. Make progress together." width="100%">
+  <img src="docs/images/overspill-todo-light.webp" alt="Overspill Todo workspace preview in light mode" width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/images/overspill-todo-dark.webp" alt="Overspill Todo workspace preview in dark mode" width="100%">
 </p>
 
 <p align="center">
