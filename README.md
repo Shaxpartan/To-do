@@ -1,10 +1,10 @@
-# Daymark
+# Overspill Todo
 
-A quiet, focused to-do and project management workspace for small teams. Built with vanilla JavaScript, Cloudflare Workers and Supabase, with no frontend dependencies or build step.
+A clean, shared to-do and project management workspace for small teams. Built with vanilla JavaScript, Cloudflare Workers and Supabase, with no frontend dependencies or build step.
 
 ## Features
 
-- Multiple shared workspaces and color-coded projects
+- One shared team workspace and color-coded projects
 - Task creation, editing, deletion, status, priorities, due dates and labels
 - Assign tasks to either of two configured team members
 - Personal, today, upcoming and project views
@@ -17,7 +17,7 @@ A quiet, focused to-do and project management workspace for small teams. Built w
 
 ## Architecture
 
-The Worker serves static assets and handles authenticated API calls. Supabase stores shared workspace data with optimistic revision checks to prevent silent overwrites. Row-level security requires a separate server-only secret for database access. Both configured accounts have equal access to all workspaces; this is not a multi-tenant or role-based authorization system.
+The Worker serves static assets and handles authenticated API calls. Supabase stores shared workspace data with optimistic revision checks to prevent silent overwrites. Row-level security requires a separate server-only secret for database access. Both configured accounts automatically join the same team and see every project and task. This is not a multi-tenant or role-based authorization system.
 
 ## Setup guide
 
@@ -60,7 +60,7 @@ Run `npx wrangler dev` using a local, ignored `.dev.vars` file with the variable
 
 ## Security and limitations
 
-This is a small trusted-team application. Passwords are checked only on the server and sessions expire after 24 hours. Before public production use, configure login rate limiting in Cloudflare, rotate credentials as needed, enable backups, and test the complete login/data flow. Collaboration is polling-based rather than real-time WebSocket synchronization; conflicting saves are rejected and require refreshing. There is no self-service signup or email invitation flow. Both users can edit all tasks.
+This is a small trusted-team application. Passwords are checked only on the server and sessions expire after 24 hours. For compatibility with comma-delimited setup notes, a single trailing comma is accepted when the configured password does not end in one. Otherwise, the password is matched literally. Before public production use, configure login rate limiting in Cloudflare, rotate credentials as needed, enable backups, and test the complete login/data flow. Collaboration is polling-based rather than real-time WebSocket synchronization; conflicting saves are rejected and require refreshing. There is no self-service signup or email invitation flow. Both users can edit all tasks.
 
 ## Project structure
 
