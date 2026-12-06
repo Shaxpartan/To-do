@@ -1,6 +1,6 @@
 (()=>{"use strict";
 const $=s=>document.querySelector(s),app=()=>window.todoApp,state=()=>app()?.getState(),rec=()=>window.todoRecovery;
-async function api(op,p,method="POST"){const url=new URL("/api/"+op,location.origin);if(method==="GET"&&p)for(const [k,v] of Object.entries(p))url.searchParams.set(k,v);const r=await fetch(url,{method,credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:method==="GET"?undefined:JSON.stringify(p||{}),signal:AbortSignal.timeout(25000)});let out;try{out=await r.json()}catch{throw Error("Service unavailable")}if(!r.ok)throw Error(out.error||"Request failed");return out}
+async function api(op,p,method="POST",timeout=25000){const url=new URL("/api/"+op,location.origin);if(method==="GET"&&p)for(const [k,v] of Object.entries(p))url.searchParams.set(k,v);const r=await fetch(url,{method,credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:method==="GET"?undefined:JSON.stringify(p||{}),signal:AbortSignal.timeout(timeout)});let out;try{out=await r.json()}catch{throw Error("Service unavailable")}if(!r.ok)throw Error(out.error||"Request failed");return out}
 const txt=(id,value)=>$(id).textContent=value,hidden=(id,on)=>$(id).classList.toggle("hidden",on);
 function err(id,value=""){const el=$(id+" .dialog-error");if(el)el.textContent=value}
 function open(id){for(const d of document.querySelectorAll("dialog[open]"))if("#"+d.id!==id)d.close();err(id);if(!$(id).open)$(id).showModal()}
@@ -52,8 +52,30 @@ $("#importForm").onsubmit=run("#backupDialog",async e=>{const file=e.currentTarg
 $("#welcomeTeams").onclick=run("#teamDialog",teams);$("#welcomePersonal").onclick=async()=>{const s=state();$("#welcomeDialog").close();if(s)await app().switchSpace(s.spaces.find(x=>x.personal).id)};
 let handled=false;
 function onState(s){if(!s)return;const sel=$("#workspaceSelect");const items=s.spaces||[];sel.replaceChildren(...items.map(x=>new Option(x.name+(x.personal?"":" · "+x.role),x.id)));sel.value=s.spaceId;txt("#teamLabel",s.spaceName+(s.personal?"":" · "+s.role));if(!handled){handled=true;const pending=rec().pending;if(pending.invite){setTimeout(()=>previewInvite(pending.invite).catch(e=>{rec().clearPending("invite");teams().catch(()=>{});err("#teamDialog",e.message)}),0)}else{try{if(sessionStorage.getItem("todo-welcome")==="1"){sessionStorage.removeItem("todo-welcome");setTimeout(()=>open("#welcomeDialog"),0)}}catch{}}}presence(s)}
-let lastPresence=0,lastSpace="",presenceBusy=false;
-function showPresence(s,names){const root=$("#presenceIndicator");if(!root)return;root.replaceChildren();root.classList.toggle("hidden",!s.presenceEnabled||!names.length);for(const n of names.slice(0,4)){const a=document.createElement("span");a.className="avatar";a.title=n+" active now";setPhoto(a,n,s.data.avatars?.[n]);root.append(a)}if(names.length>4){const x=document.createElement("span");x.textContent="+"+(names.length-4);root.append(x)}root.setAttribute("aria-label",names.length+" teammates active")}
-function presence(s){if(!s.presenceEnabled||s.personal){showPresence(s,[]);return}if(document.visibilityState!=="visible"||presenceBusy)return;if(lastSpace===s.spaceId&&Date.now()-lastPresence<12000)return;lastSpace=s.spaceId;lastPresence=Date.now();presenceBusy=true;api("presence",{spaceId:s.spaceId}).then(r=>{if(state()?.spaceId===s.spaceId)showPresence(state(),r.active||[])}).catch(()=>showPresence(s,[])).finally(()=>presenceBusy=false)}
+let lastPresence=0,lastSpace="",presenceBusy=false,lastSuccess=0,presenceSignature="";
+function showPresence(s,names){
+ const root=$("#presenceIndicator");if(!root)return;
+ const enabled=!!s?.presenceEnabled&&!s?.personal&&names.length>0;
+ const signature=enabled?JSON.stringify([s.spaceId,names,names.map(n=>s.data.avatars?.[n]||"")]):"";
+ if(signature===presenceSignature&&root.classList.contains("hidden")===!enabled)return;
+ presenceSignature=signature;root.replaceChildren();root.classList.toggle("hidden",!enabled);
+ if(!enabled){root.setAttribute("aria-label","No active teammates");return}
+ for(const n of names.slice(0,4)){const a=document.createElement("span");a.className="avatar";a.title=n+" active now";setPhoto(a,n,s.data.avatars?.[n]);root.append(a)}
+ if(names.length>4){const x=document.createElement("span");x.textContent="+"+(names.length-4);root.append(x)}
+ root.setAttribute("aria-label",names.length+" teammates active");
+}
+function presence(s=state()){
+ const now=Date.now(),sid=s?.spaceId||"";
+ if(sid!==lastSpace){lastSpace=sid;lastPresence=0;lastSuccess=0;showPresence(null,[])}
+ if(!s?.presenceEnabled||s.personal||document.visibilityState!=="visible"){showPresence(null,[]);return}
+ if(now-lastSuccess>=3000)showPresence(null,[]);
+ if(presenceBusy||now-lastPresence<950)return;
+ lastPresence=now;presenceBusy=true;
+ api("presence",{spaceId:sid},"POST",2500).then(r=>{
+ const current=state();if(current?.spaceId===sid&&current.presenceEnabled&&!current.personal&&document.visibilityState==="visible"){lastSuccess=Date.now();showPresence(current,r.active||[])}
+ }).catch(()=>{if(state()?.spaceId===sid&&Date.now()-lastSuccess>=3000)showPresence(null,[])}).finally(()=>presenceBusy=false);
+}
+setInterval(()=>presence(),1000);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible")showPresence(null,[]);else{lastPresence=0;presence()}});
 window.todoAccount={setup,onState,backup};
 })();
