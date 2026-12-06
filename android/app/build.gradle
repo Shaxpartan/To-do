@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+def releaseProperties = new Properties()
+def releasePropertiesPath = System.getenv('TODO_UPLOAD_SIGNING_PROPERTIES')
+if (releasePropertiesPath) file(releasePropertiesPath).withInputStream { releaseProperties.load(it) }
+
+android {
+    namespace = 'net.overspill.todo'
+    compileSdk = 36
+    buildToolsVersion = "35.0.0"
+    defaultConfig {
+        applicationId = 'net.overspill.todo'
+        minSdk = 24
+        targetSdk = 36
+        versionCode = 1
+        versionName = '1.0.0'
+    }
+    signingConfigs {
+        if (releasePropertiesPath) {
+            upload {
+                storeFile = file(releaseProperties['storeFile'])
+                storePassword = releaseProperties['storePassword']
+                keyAlias = releaseProperties['keyAlias']
+                keyPassword = releaseProperties['keyPassword']
+                storeType = 'PKCS12'
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (releasePropertiesPath) signingConfig = signingConfigs.upload
+        }
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
+}
