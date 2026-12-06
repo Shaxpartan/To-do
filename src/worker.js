@@ -14,7 +14,7 @@ export default {async fetch(request,env){
  const url=new URL(request.url),path=url.pathname,formLogin=path==="/api/login"&&request.method==="POST"&&!request.headers.get("Content-Type")?.includes("application/json");
  const fail=(code,message,status)=>formLogin?redirect("/?login_error="+code):json({error:message},status);
  try{
-  if(!path.startsWith("/api/")){const asset=await env.ASSETS.fetch(request);const headers=new Headers(asset.headers);for(const [k,v] of Object.entries(security))headers.set(k,v);headers.set("Content-Security-Policy",csp);return new Response(asset.body,{status:asset.status,statusText:asset.statusText,headers})}
+  if(!path.startsWith("/api/")){const asset=await env.ASSETS.fetch(request);const headers=new Headers(asset.headers);for(const [k,v] of Object.entries(security))headers.set(k,v);headers.set("Content-Security-Policy",csp);const body=headers.get("Content-Type")?.includes("text/html")?(await asset.text()).replaceAll('content="/social-preview.png"','content="'+new URL("/social-preview.png",url.origin).href+'"'):asset.body;return new Response(body,{status:asset.status,statusText:asset.statusText,headers})}
   if(path==="/api/auth-config"&&request.method==="GET"){return env.TURNSTILE_SITE_KEY&&env.TURNSTILE_SECRET?json({sitekey:env.TURNSTILE_SITE_KEY}):json({error:"Verification is temporarily unavailable."},503)}
   if(!["USER1","USER2","PASS1","PASS2","SESSION_SECRET","DB_URL","DB_KEY","DB_SECRET"].every(k=>env[k]))return fail("unavailable","Server configuration incomplete",503);
   if(!["GET","HEAD"].includes(request.method)&&request.headers.get("Origin")!==url.origin)return fail("origin","Refresh the page and try again.",403);
