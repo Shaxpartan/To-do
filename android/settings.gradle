@@ -2,10 +2,11 @@ pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal()
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        if (System.getenv("TODO_LOCAL_MAVEN") != null) maven { url = uri(System.getenv("TODO_LOCAL_MAVEN")) }
         if (System.getenv('TODO_GOOGLE_MAVEN_MIRROR') != null) {
             maven {
                 url = uri(System.getenv('TODO_GOOGLE_MAVEN_MIRROR'))
-                content { includeGroupByRegex("androidx[.].*"); includeGroupByRegex("org[.]jetbrains[.].*"); includeGroup("com.google.guava"); includeGroup("com.google.androidbrowserhelper") }
+                content { includeGroupByRegex("androidx[.].*"); includeGroupByRegex("com[.]android[.]billingclient.*"); includeGroupByRegex("com[.]google[.]android[.].*") }
             }
         }
         google()
