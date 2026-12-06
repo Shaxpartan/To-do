@@ -31,10 +31,11 @@ function webpBytes(value){
  if(typeof value!=="string"||value.length>90000||!/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(value))return null;
  try{const b=Uint8Array.from(atob(value.slice(23)),c=>c.charCodeAt(0)),v=new DataView(b.buffer);
  const ascii=(i,n)=>String.fromCharCode(...b.slice(i,i+n));if(b.length<25||b.length>65536||ascii(0,4)!=="RIFF"||ascii(8,4)!=="WEBP"||v.getUint32(4,true)+8!==b.length)return null;
- let image=0,w=0,h=0;for(let i=12;i+8<=b.length;){const type=ascii(i,4),n=v.getUint32(i+4,true),o=i+8,end=o+n;if(end>b.length)return null;
- if(type==="VP8X"){if(n!==10||(b[o]&0x3e)!==0&&(b[o]&0x3e)!==0x10)return null;w=1+b[o+4]+(b[o+5]<<8)+(b[o+6]<<16);h=1+b[o+7]+(b[o+8]<<8)+(b[o+9]<<16);if(w>256||h>256)return null}
+ let image=0,w=0,h=0,icc=0;for(let i=12;i+8<=b.length;){const type=ascii(i,4),n=v.getUint32(i+4,true),o=i+8,end=o+n;if(end>b.length)return null;
+ if(type==="VP8X"){if(n!==10||(b[o]&~0x30)!==0)return null;w=1+b[o+4]+(b[o+5]<<8)+(b[o+6]<<16);h=1+b[o+7]+(b[o+8]<<8)+(b[o+9]<<16);if(w>256||h>256)return null}
  else if(type==="VP8 "){if(n<10||b[o+3]!==157||b[o+4]!==1||b[o+5]!==42)return null;w=v.getUint16(o+6,true)&0x3fff;h=v.getUint16(o+8,true)&0x3fff;image++}
  else if(type==="VP8L"){if(n<5||b[o]!==47)return null;const bits=v.getUint32(o+1,true);w=1+(bits&0x3fff);h=1+((bits>>>14)&0x3fff);image++}
+ else if(type==="ICCP"){if(++icc>1||n<128||n>4096)return null}
  else if(type!=="ALPH")return null;
  if(w>256||h>256)return null;i=end+(n&1);if(i>b.length)return null;
  }return image===1&&w>0&&h>0?b:null}catch{return null}
