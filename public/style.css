@@ -17,3 +17,19 @@ dialog{width:min(510px,94vw);max-height:92dvh;padding:23px;background:var(--pane
 .thread-children{margin-left:22px;padding-left:11px;border-left:1px solid var(--border)}.thread-children .task{position:relative;min-height:41px}.thread-children>.task-thread>.task::before{content:"";position:absolute;width:11px;height:10px;left:-12px;top:11px;border-bottom:1px solid var(--border);border-left:1px solid var(--border);border-bottom-left-radius:6px}.thread-children .task-title{font-size:13px}.subtask-add{font-size:19px;opacity:.6;min-width:24px;min-height:24px;padding:0 4px}.task:hover .subtask-add,.subtask-add:focus-visible{opacity:1}.composer-parent{font-size:12px;color:var(--accent);font-weight:600;padding:2px 0 8px;overflow-wrap:anywhere}@media(max-width:700px){.thread-children{margin-left:13px;padding-left:8px}.thread-children>.task-thread>.task::before{left:-9px;width:8px}.subtask-add{opacity:1}.thread-children .thread-children .thread-children{margin-left:5px;padding-left:5px}}
 
 .avatar{position:relative;overflow:hidden}.avatar-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%;background:var(--accent-bg)}
+
+/* Keep navigation independent of task scrolling, with an overlay drawer on phones. */
+#app main>header{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--line)}
+#app .header-left{min-width:0}#crumb{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#app .header-right{flex:none}#navBackdrop{display:none}
+#sync.sync-dot{display:inline-block;width:9px;height:9px;flex:none;background:#c69a2c;border-radius:50%;margin:0 4px}
+#sync[data-status="synced"]{background:var(--green)}#sync[data-status="error"]{background:var(--red)}
+#sync[data-status="syncing"]{background:#d4a72c}
+#profile{padding:0;cursor:pointer}.sidefoot{flex-wrap:wrap}.settings-nav{display:flex;align-items:center;gap:5px}.settings-nav svg{width:14px;height:14px}
+#settingsDialog[open]{display:grid;gap:16px}.settings-person{display:flex;align-items:center;gap:10px}.settings-person .avatar{width:48px;height:48px}.settings-note{font-size:12px}.settings-person strong{overflow-wrap:anywhere}
+@media(max-width:700px){#app aside,#app.sidebar-collapsed aside{position:fixed;top:0;left:0;bottom:0;width:min(290px,85vw);height:100dvh;z-index:41;overflow-y:auto;overscroll-behavior:contain;border-right:1px solid var(--border);border-bottom:0;padding-bottom:max(16px,env(safe-area-inset-bottom))}
+#app aside.open,#app.sidebar-collapsed aside.open{display:flex}
+#app aside.open+#navBackdrop{display:block;position:fixed;inset:0;z-index:40;background:#0006;border-radius:0}
+body:has(#app aside.open){overflow:hidden}
+#app .header-right>[data-theme-picker]{display:none}
+#app .header-right{gap:6px}#app main>header{padding-top:env(safe-area-inset-top);height:calc(48px + env(safe-area-inset-top))}}
