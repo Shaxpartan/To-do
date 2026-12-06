@@ -3,8 +3,18 @@
 begin;
 create schema if not exists todo_v2;
 revoke all on schema todo_v2 from public,anon,authenticated;
+-- Trim only at the edges, preserving the user's casing and internal spaces.
+create function todo_v2.trim_username(t text) returns text
+language sql immutable strict set search_path='' as $$
+ select btrim(t,E' \t\n\r\f\x0b')
+$$;
+create function todo_v2.valid_new_username(t text) returns boolean
+language sql immutable set search_path='' as $$
+ select coalesce(length(t)<=15 and t collate "C" ~ '^[A-Za-z0-9]+( +[A-Za-z0-9]+)*$'
+   and length(regexp_replace(t collate "C",'[^A-Za-z]','','g'))>=3,false)
+$$;
 create table todo_v2.accounts (
- id uuid primary key default gen_random_uuid(), username text not null unique check(username ~ '^[a-z0-9_][a-z0-9_-]{2,31}$'),
+ id uuid primary key default gen_random_uuid(), username text not null unique check(username ~ '^[a-z0-9_][a-z0-9_-]{2,31}$' or (username=lower(username collate "C") and todo_v2.valid_new_username(username))),
  display_name text not null, password_hash text, activation_hash text, activation_until timestamptz,
  recovery jsonb not null default '[]', recovery_hash text, avatar text, platform_admin boolean not null default false,
  disabled boolean not null default false, created_at timestamptz not null default now()

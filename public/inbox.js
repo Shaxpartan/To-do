@@ -20,6 +20,9 @@ const variants={
 };
 const trigger=el("inboxReminders"),badge=el("inboxBadge"),dialog=el("reminderDialog"),
  summary=el("reminderSummary"),list=el("reminderList"),readAll=el("reminderReadAll");
+const pop=el("reminderPopover"),quickList=el("reminderQuickList"),quickSummary=el("reminderQuickSummary"),
+ quickRead=el("reminderQuickRead"),viewAll=el("reminderViewAll"),more=el("reminderMore");
+let fullLimit=max, displayed="";
 const dayKey=()=>{const d=new Date();return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/day};
 const dayNumber=v=>{
  if(typeof v!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(v))return NaN;
@@ -55,28 +58,65 @@ function render(s){
  const count=items.reduce((total,i)=>total+Number(!seen.has(i.id)),0);
  trigger.setAttribute("aria-label",count?"Due-date reminders, "+count+" unread":"Due-date reminders");
  badge.textContent=count>99?"99+":String(count);badge.classList.toggle("hidden",count===0);
- if(dialog.open)renderList();
+ if(!s){closePopover(false);if(dialog.open)dialog.close()}
+ draw();
 }
-function renderList(){
+function draw(){
+ const popup=!pop.classList.contains("hidden");
+ if(!dialog.open&&!popup)return;
+ const signature=JSON.stringify([key,popup,fullLimit,items.map(i=>[i.id,i.task.title,seen.has(i.id)])]);
+ if(signature===displayed)return;
+ displayed=signature;
+ if(popup)renderList(quickList,quickSummary,quickRead,4);
+ if(dialog.open)renderList(list,summary,readAll,fullLimit);
+}
+function renderList(target,status,markButton,limit){
  const unread=items.filter(i=>!seen.has(i.id));
  const ordered=[...unread,...items.filter(i=>seen.has(i.id))];
- summary.textContent=items.length?unread.length+" unread · "+(items.length>max?"Showing "+max+" of ":"")+items.length+" due soon or overdue":"You’re caught up. Unfinished tasks appear here three days before they’re due.";
- list.replaceChildren();
- for(const i of ordered.slice(0,max)){
+ const focused=document.activeElement?.dataset.reminderId;
+ status.textContent=items.length?unread.length+" unread · "+items.length+" due soon or overdue":"You’re caught up. Due dates appear here up to three days ahead.";
+ target.replaceChildren();
+ for(const i of ordered.slice(0,limit)){
   const row=document.createElement("li"),b=document.createElement("button"),tag=document.createElement("span"),
   title=document.createElement("strong"),detail=document.createElement("span");
-  b.type="button";b.className=seen.has(i.id)?"reminder-row":"reminder-row unread";
+  b.type="button";b.className=seen.has(i.id)?"reminder-row":"reminder-row unread";b.dataset.reminderId=i.id;
   tag.className="reminder-when";tag.textContent=i.when;title.textContent=i.task.title||"Untitled task";detail.textContent=i.message;
-  b.append(tag,title,detail);b.onclick=()=>{mark([i.id]);dialog.close();render(state);document.getElementById("sidebar").classList.remove("open");window.todoApp?.openReminderTask(i.task.id)};
-  row.append(b);list.append(row);
+  b.append(tag,title,detail);b.onclick=()=>{mark([i.id]);closePopover(false);if(dialog.open)dialog.close();render(state);window.todoApp?.openReminderTask(i.task.id)};
+  row.append(b);target.append(row);
+  if(focused===i.id)b.focus({preventScroll:true});
  }
- readAll.disabled=!unread.length;readAll.classList.toggle("hidden",!unread.length);
+ if(!unread.length&&document.activeElement===markButton)(target.firstElementChild?.firstElementChild|| (target===quickList?viewAll:dialog.querySelector("[data-close]"))).focus();
+ markButton.disabled=!unread.length;markButton.classList.toggle("hidden",!unread.length);
+ if(target===list)more.classList.toggle("hidden",ordered.length<=limit);
 }
-trigger.onclick=()=>{dialog.showModal();render(state)};
-readAll.onclick=()=>{mark(items.map(i=>i.id));render(state)};
-dialog.querySelector("[data-close]").onclick=()=>dialog.close();
+function place(){
+ if(pop.classList.contains("hidden"))return;
+ const r=trigger.getBoundingClientRect(),w=Math.min(356,document.documentElement.clientWidth-20);
+ pop.style.left=Math.max(10,Math.min(r.right-w,document.documentElement.clientWidth-w-10))+"px";
+ pop.style.top=Math.max(8,r.bottom+8)+"px";
+ pop.style.maxHeight=Math.max(120,innerHeight-r.bottom-18)+"px";
+}
+function closePopover(restore){
+ if(pop.classList.contains("hidden"))return;
+ pop.classList.add("hidden");trigger.setAttribute("aria-expanded","false");displayed="";
+ if(restore)trigger.focus();
+}
+trigger.onclick=()=>{
+ if(!pop.classList.contains("hidden"))return closePopover(true);
+ pop.classList.remove("hidden");trigger.setAttribute("aria-expanded","true");displayed="";place();render(state);el("reminderPopoverTitle").focus();
+};
+viewAll.onclick=()=>{closePopover(false);fullLimit=max;dialog.showModal();displayed="";draw()};
+more.onclick=()=>{const start=fullLimit;fullLimit+=max;draw();list.children[start]?.firstElementChild?.focus()};
+dialog.addEventListener("close",()=>{if(!el("taskDialog")?.open&&!pop.contains(document.activeElement)&&document.activeElement===document.body)trigger.focus()});
+for(const button of [readAll,quickRead])button.onclick=()=>{mark(items.map(i=>i.id));render(state)};
+dialog.querySelector("[data-close]").onclick=()=>{dialog.close();trigger.focus()};
+document.addEventListener("pointerdown",e=>{if(!trigger.contains(e.target)&&!pop.contains(e.target))closePopover(false)});
+document.addEventListener("focusin",e=>{if(!trigger.contains(e.target)&&!pop.contains(e.target))closePopover(false)});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!pop.classList.contains("hidden")){e.preventDefault();closePopover(true)}});
+window.addEventListener("resize",place);
+window.addEventListener("scroll",place,true);
 window.addEventListener("storage",e=>{if(key&&e.key===key){seen=getSeen(key);render(state)}});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&state)render(state)});
-setInterval(()=>{if(!document.hidden&&state?.guest)render(state)},60000);
+setInterval(()=>{if(!document.hidden&&state)render(state)},60000);
 window.todoReminders={render};
 })();

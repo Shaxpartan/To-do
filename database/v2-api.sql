@@ -32,8 +32,43 @@ create index todo_v2_invite_expiry on todo_v2.invites(expires_at);
 create function todo_v2.account_spaces(a uuid) returns jsonb language sql stable set search_path='' as $$
  select coalesce(jsonb_agg(jsonb_build_object('id',s.id,'name',s.name,'personal',s.personal_owner is not null,'role',m.role,'discoverable',s.discoverable) order by (s.personal_owner is not null),s.created_at,s.id),'[]') from todo_v2.memberships m join todo_v2.spaces s on s.id=m.space_id where m.account_id=a and s.archived_at is null
 $$;
+-- Team avatar is deliberately public only via a live, unguessable invite token.
+alter table todo_v2.spaces add column team_avatar text;
+-- Keep a token hash for validation; only managers can retrieve active links from ciphertext.
+alter table todo_v2.invites add column token_ciphertext bytea;
+insert into todo_v2.config(key,value) values ('invite_token_encryption_key',encode(extensions.gen_random_bytes(32),'hex'));
+create function todo_v2.valid_team_avatar(t text) returns boolean
+language sql immutable strict set search_path='' as $$
+ select case when octet_length(t) between 51 and 90000 and (length(t)-23)%4=0
+   and t collate "C" ~ '^data:image/webp;base64,[A-Za-z0-9+/]+={0,2}$' then
+  (select substring(b from 1 for 4)=decode('52494646','hex') and substring(b from 9 for 4)=decode('57454250','hex')
+   and substring(b from 13 for 4) in (decode('56503820','hex'),decode('5650384c','hex'),decode('56503858','hex'))
+   from (select decode(substring(t from 24),'base64') b) x)
+  else false end
+$$;
+alter table todo_v2.spaces add constraint spaces_team_avatar_check
+ check(team_avatar is null or (personal_owner is null and todo_v2.valid_team_avatar(team_avatar)));
+create function todo_v2.team_avatar(team_name text,custom_avatar text) returns text
+language sql immutable set search_path='' as $$
+ select coalesce(custom_avatar,case when lower(btrim(team_name) collate "C")='overspill' then '/overspill-mark.svg' end)
+$$;
+create function todo_v2.invite_public_preview(token jsonb) returns jsonb
+language plpgsql stable set search_path='' as $$
+declare code text; result jsonb;
+begin
+ if jsonb_typeof(token) is distinct from 'string' then return '{"status":"expired"}'::jsonb;end if;
+ code:=token #>> '{}';
+ if length(code)<>48 or code collate "C" !~ '^[a-f0-9]{48}$' then return '{"status":"expired"}'::jsonb;end if;
+ select jsonb_build_object('status','active','name',sp.name,'avatar',todo_v2.team_avatar(sp.name,sp.team_avatar),
+  'memberCount',(select count(*) from todo_v2.memberships m join todo_v2.accounts a on a.id=m.account_id
+                 where m.space_id=sp.id and not a.disabled))
+ into result from todo_v2.invites inv join todo_v2.spaces sp on sp.id=inv.space_id
+ where inv.token_hash=todo_v2.sha(code) and not inv.revoked and inv.expires_at>now()
+   and inv.uses<inv.max_uses and sp.personal_owner is null and sp.archived_at is null;
+ return coalesce(result,'{"status":"expired"}'::jsonb);
+end$$;
 create function todo_v2.public_space(sid uuid,uid uuid) returns jsonb language sql stable set search_path='' as $$
- select jsonb_build_object('spaceId',s.id,'spaceName',s.name,'personal',s.personal_owner is not null,'role',m.role,'revision',s.revision,'discoverable',s.discoverable,'presenceEnabled',(s.personal_owner is null and s.presence_enabled),'data',
+ select jsonb_build_object('spaceId',s.id,'spaceName',s.name,'teamAvatar',case when s.personal_owner is null then todo_v2.team_avatar(s.name,s.team_avatar) end,'personal',s.personal_owner is not null,'role',m.role,'revision',s.revision,'discoverable',s.discoverable,'presenceEnabled',(s.personal_owner is null and s.presence_enabled),'data',
  s.data||jsonb_build_object('avatars',coalesce((select jsonb_object_agg(a.display_name,'/api/avatar?spaceId='||s.id::text||'&accountId='||a.id::text||'&v='||a.avatar_version::text) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and a.avatar is not null),'{}')),
  'members',coalesce((select jsonb_agg(a.display_name order by a.username) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and not a.disabled),'[]'),
  'memberDetails',coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'username',a.display_name,'role',mm.role) order by a.username) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and not a.disabled),'[]'))
@@ -42,9 +77,12 @@ $$;
 create function todo_v2.auth(op text,p jsonb,tok text,ip text) returns jsonb language plpgsql set search_path='' as $$
 declare a todo_v2.accounts%rowtype;n text;pw text;q jsonb;code text;days int;
 begin
- n:=lower(btrim(p->>'username'));pw:=p->>'password';
+ n:=lower(todo_v2.trim_username(p->>'username'));pw:=p->>'password';
  if not todo_v2.rate('auth-global',120,60) or not todo_v2.rate('auth-ip:'||ip,25,600) then return todo_v2.fail('Too many attempts. Try again later.',429);end if;
- if n is null or n !~ '^[a-z0-9_][a-z0-9_-]{2,31}$' or coalesce(length(pw),0)>128 then return todo_v2.fail('Invalid username or credentials');end if;
+ if op='register' and (jsonb_typeof(p->'username') is distinct from 'string' or not todo_v2.valid_new_username(todo_v2.trim_username(p->>'username'))) then
+  return todo_v2.fail('Username must have at least 3 letters and use only letters, numbers, and spaces (15 characters max)');
+ end if;
+ if n is null or (n !~ '^[a-z0-9_][a-z0-9_-]{2,31}$' and not todo_v2.valid_new_username(n)) or coalesce(length(pw),0)>128 then return todo_v2.fail('Invalid username or credentials');end if;
  if not todo_v2.rate('auth-name:'||n,8,900) then return todo_v2.fail('Too many attempts. Try again later.',429);end if;
  select * into a from todo_v2.accounts where username=n for update;
  if op in ('recover_questions','recover_reset') then
@@ -64,7 +102,7 @@ begin
  if not todo_v2.valid_password(pw) then return todo_v2.fail('Password must be 8–128 characters');end if;
  q:=todo_v2.setup_questions(p->'questions');if q is null then return todo_v2.fail('Provide 3–5 different questions and answers');end if;
  code:=encode(extensions.gen_random_bytes(24),'hex');
- insert into todo_v2.accounts(username,display_name,password_hash,recovery,recovery_hash) values(n,btrim(p->>'username'),todo_v2.hash_password(pw),q,todo_v2.sha(code)) on conflict(username) do nothing returning * into a;
+ insert into todo_v2.accounts(username,display_name,password_hash,recovery,recovery_hash) values(n,todo_v2.trim_username(p->>'username'),todo_v2.hash_password(pw),q,todo_v2.sha(code)) on conflict(username) do nothing returning * into a;
  if a.id is null then return todo_v2.fail('Username unavailable',409);end if;
  perform todo_v2.personal(a.id);
  elsif op='activate' then
@@ -149,6 +187,7 @@ declare a todo_v2.accounts%rowtype;b todo_v2.accounts%rowtype;s todo_v2.spaces%r
  nt int;np int;total_tasks int:=0;total_projects int:=0;total_teams int:=0;use_limit int;days int;new_space boolean;affected int;
 begin
  if ip is null or ip !~ '^[a-f0-9]{64}$' or jsonb_typeof(p) is distinct from 'object' or octet_length(p::text)>2000000 then return todo_v2.fail('Invalid request');end if;
+ if op='invite_public_preview' then return todo_v2.invite_public_preview(p->'token');end if;
  if op in ('login','legacy_claim','register','activate','recover_questions','recover_reset') then return todo_v2.auth(op,p,tok,ip);end if;
  if tok is null or tok !~ '^[a-f0-9]{64}$' then return todo_v2.fail('Sign in required',401);end if;
  select ac.* into a from todo_v2.sessions se join todo_v2.accounts ac on ac.id=se.account_id where se.token_hash=todo_v2.sha(tok) and se.expires_at>now() and not ac.disabled;
@@ -199,13 +238,16 @@ begin
  if op='admin_create' then
  if not a.platform_admin then return todo_v2.fail('Forbidden',403);end if;
  if not todo_v2.rate('admin-create:'||a.id::text,20,86400) or not todo_v2.rate('register-global',60,3600) then return todo_v2.fail('Account creation limit reached',429);end if;
- n:=lower(btrim(p->>'username'));pw:=p->>'password';
- if n is null or n !~ '^[a-z0-9_][a-z0-9_-]{2,31}$' or (coalesce(pw,'')<>'' and not todo_v2.valid_password(pw)) then return todo_v2.fail('Invalid username or password');end if;
+ n:=lower(todo_v2.trim_username(p->>'username'));pw:=p->>'password';
+ if jsonb_typeof(p->'username') is distinct from 'string' or not todo_v2.valid_new_username(todo_v2.trim_username(p->>'username')) then
+  return todo_v2.fail('Username must have at least 3 letters and use only letters, numbers, and spaces (15 characters max)');
+ end if;
+ if coalesce(pw,'')<>'' and not todo_v2.valid_password(pw) then return todo_v2.fail('Invalid username or password');end if;
  if (select count(*) from todo_v2.accounts)>=10000 then return todo_v2.fail('Account capacity reached',429);end if;
  code:=encode(extensions.gen_random_bytes(24),'hex');
- insert into todo_v2.accounts(username,display_name,password_hash,activation_hash,activation_until) values(n,btrim(p->>'username'),case when coalesce(pw,'')='' then null else todo_v2.hash_password(pw) end,todo_v2.sha(code),now()+interval '7 days') on conflict(username) do nothing returning id into bid;
+ insert into todo_v2.accounts(username,display_name,password_hash,activation_hash,activation_until) values(n,todo_v2.trim_username(p->>'username'),case when coalesce(pw,'')='' then null else todo_v2.hash_password(pw) end,todo_v2.sha(code),now()+interval '7 days') on conflict(username) do nothing returning id into bid;
  if bid is null then return todo_v2.fail('Username unavailable',409);end if;
- return jsonb_build_object('username',btrim(p->>'username'),'activation',code);
+ return jsonb_build_object('username',todo_v2.trim_username(p->>'username'),'activation',code);
  end if;
  if op='admin_disable' then
  if not a.platform_admin then return todo_v2.fail('Forbidden',403);end if;
@@ -288,7 +330,7 @@ begin
  return jsonb_build_object('importedTasks',total_tasks,'importedProjects',total_projects,'spaces',todo_v2.account_spaces(a.id));
  end if;
  -- All following operations require a membership. Do not grant platform admins a content bypass.
- if op in ('team_delete','member_ban','member_unban','ban_list') and coalesce(p->>'spaceId','')='' then
+ if op in ('team_settings','team_delete','member_ban','member_unban','ban_list') and coalesce(p->>'spaceId','')='' then
   return todo_v2.fail('Select a team first');
  end if;
  if coalesce(p->>'spaceId','')='' then
@@ -375,10 +417,31 @@ begin
   return '{}'::jsonb;
  end if;
  if op='team_settings' then
- n:=btrim(p->>'name');if n is null or length(n) not between 1 and 80 then return todo_v2.fail('Invalid team name');end if;
- update todo_v2.spaces set name=n,discoverable=coalesce(p->>'discoverable','false')='true',presence_enabled=coalesce((p->>'presence')::boolean,presence_enabled),data=jsonb_set(data,'{workspaces}',jsonb_build_array(jsonb_build_object('id',sid,'name',n))),revision=revision+1 where id=sid;if p->>'presence'='false' then delete from todo_v2.presence where space_id=sid;end if;return '{}'::jsonb;
+ n:=s.name;
+ if p?'name' then
+  n:=btrim(p->>'name');if jsonb_typeof(p->'name') is distinct from 'string' or length(n) not between 1 and 80 then return todo_v2.fail('Invalid team name');end if;
  end if;
- if op='invite_list' then return jsonb_build_object('invites',(select coalesce(jsonb_agg(x),'[]') from (select id,role,expires_at,max_uses,uses,revoked,created_at from todo_v2.invites where space_id=sid order by created_at desc limit 100) x));end if;
+ if p?'discoverable' and coalesce(p->>'discoverable','') not in ('true','false') then return todo_v2.fail('Invalid Discover setting');end if;
+ if p?'presence' and coalesce(p->>'presence','') not in ('true','false') then return todo_v2.fail('Invalid presence setting');end if;
+ if p?'avatar' and p->'avatar'<>'null'::jsonb and (jsonb_typeof(p->'avatar')<>'string'
+  or not todo_v2.valid_team_avatar(p->>'avatar')) then return todo_v2.fail('Use an optimized WebP image');end if;
+ update todo_v2.spaces set name=n,discoverable=coalesce((p->>'discoverable')::boolean,discoverable),
+  presence_enabled=coalesce((p->>'presence')::boolean,presence_enabled),
+  team_avatar=case when p?'avatar' then p->>'avatar' else team_avatar end,
+  data=case when n is distinct from name then jsonb_set(data,'{workspaces}',jsonb_build_array(jsonb_build_object('id',sid,'name',n))) else data end,
+  revision=revision+1 where id=sid returning * into s;
+ if p->>'presence'='false' then delete from todo_v2.presence where space_id=sid;end if;
+ return jsonb_build_object('teamAvatar',todo_v2.team_avatar(s.name,s.team_avatar));
+ end if;
+ if op='invite_list' then
+  return jsonb_build_object('invites',(select coalesce(jsonb_agg(x),'[]') from (
+   select i.id,i.role,i.expires_at,i.max_uses,i.uses,i.revoked,i.created_at,
+    case when i.token_ciphertext is not null and i.expires_at>now() and i.uses<i.max_uses
+         and (v_role='owner' or i.role<>'admin') then extensions.pgp_sym_decrypt(i.token_ciphertext,
+          (select value from todo_v2.config where key='invite_token_encryption_key')) end as token
+   from todo_v2.invites i where i.space_id=sid and not i.revoked order by i.created_at desc,i.id limit 100
+  ) x));
+ end if;
  if op='invite_create' then
  if not todo_v2.rate('invite:'||a.id::text,20,86400) then return todo_v2.fail('Invitation limit reached',429);end if;
  target_role:=p->>'role';if target_role not in ('admin','editor','viewer') or target_role is null or (target_role='admin' and v_role<>'owner') then return todo_v2.fail('Invalid invite role',403);end if;
@@ -386,16 +449,24 @@ begin
  days:=(p->>'days')::int;use_limit:=(p->>'maxUses')::int;
  if days not between 1 and 30 or use_limit not between 1 and 100 or (select count(*) from todo_v2.invites where space_id=sid and not revoked and expires_at>now() and uses<max_uses)>=50 then return todo_v2.fail('Invitation limit reached',429);end if;
  code:=encode(extensions.gen_random_bytes(24),'hex');
- insert into todo_v2.invites(space_id,token_hash,role,expires_at,max_uses,created_by) values(sid,todo_v2.sha(code),target_role,now()+make_interval(days=>days),use_limit,a.id) returning * into inv;
+ insert into todo_v2.invites(space_id,token_hash,role,expires_at,max_uses,created_by,token_ciphertext)
+  values(sid,todo_v2.sha(code),target_role,now()+make_interval(days=>days),use_limit,a.id,
+   extensions.pgp_sym_encrypt(code,(select value from todo_v2.config where key='invite_token_encryption_key'),'cipher-algo=aes256')) returning * into inv;
  return jsonb_build_object('token',code,'id',inv.id,'expiresAt',inv.expires_at);
  end if;
  if op='invite_revoke' then
- update todo_v2.invites set revoked=true where space_id=sid and id::text=p->>'inviteId' and (v_role='owner' or todo_v2.invites.role<>'admin');
+ update todo_v2.invites set revoked=true,token_ciphertext=null where space_id=sid and id::text=p->>'inviteId' and (v_role='owner' or todo_v2.invites.role<>'admin');
  return '{}'::jsonb;
  end if;
  if op in ('member_role','member_remove','member_ban') then
  select m.account_id,m.role into bid,target_role from todo_v2.memberships m where m.space_id=sid and m.account_id::text=p->>'accountId';
- if bid is null or bid=a.id or target_role='owner' or (v_role='admin' and target_role='admin') then return todo_v2.fail('Cannot modify this member',403);end if;
+ if bid is null or bid=a.id or target_role='owner'
+    or (op<>'member_role' and v_role='admin' and target_role='admin') then return todo_v2.fail('Cannot modify this member',403);end if;
+ -- Team mutations share the space row lock. Never remove or demote the last enabled manager.
+ if target_role='admin' and (op<>'member_role' or coalesce(p->>'role','') not in ('admin','owner')) and not exists(
+  select 1 from todo_v2.memberships m join todo_v2.accounts ac on ac.id=m.account_id
+  where m.space_id=sid and m.account_id<>bid and m.role in ('owner','admin') and not ac.disabled
+ ) then return todo_v2.fail('The team must keep an active owner or administrator',403);end if;
  if op in ('member_remove','member_ban') then
   if op='member_ban' then
    insert into todo_v2.team_bans(space_id,account_id,prior_role) values(sid,bid,target_role) on conflict do nothing;
@@ -404,7 +475,7 @@ begin
   return '{}'::jsonb;
  end if;
  target_role:=p->>'role';
- if target_role is null or target_role not in ('owner','admin','editor','viewer') or (v_role='admin' and target_role in ('owner','admin')) then return todo_v2.fail('Invalid role',403);end if;
+ if target_role is null or target_role not in ('owner','admin','editor','viewer') or (v_role='admin' and target_role='owner') then return todo_v2.fail('Invalid role',403);end if;
  update todo_v2.memberships set role=target_role where space_id=sid and account_id=bid;return '{}'::jsonb;
  end if;
  return todo_v2.fail('Unknown operation',404);

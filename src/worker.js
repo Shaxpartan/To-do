@@ -47,7 +47,7 @@ function legacyMatches(p,env){
  return [[env.USER1,env.PASS1],[env.USER2,env.PASS2]].some(([n,pw])=>typeof n==="string"&&typeof pw==="string"&&pw.length>0&&n.toLowerCase()===p.username.trim().toLowerCase()&&(equal(pw,p.password)||(!pw.endsWith(",")&&equal(pw+",",p.password))));
 }
 const authOps=new Set(["login","register","activate","recover_questions","recover_reset"]);
-const postOps=new Set(["setup","profile","logout","team_create","presence","team_settings","team_leave","team_delete","invite_create","invite_revoke","invite_preview","invite_join","discover_join","member_role","member_remove","member_ban","member_unban","admin_create","admin_disable","export","import",...authOps]);
+const postOps=new Set(["setup","profile","logout","team_create","presence","team_settings","team_leave","team_delete","invite_create","invite_revoke","invite_public_preview","invite_preview","invite_join","discover_join","member_role","member_remove","member_ban","member_unban","admin_create","admin_disable","export","import",...authOps]);
 const getOps=new Set(["me","state","discover","invite_list","ban_list","admin_list","avatar"]);
 export default {async fetch(request,env){
  const url=new URL(request.url),path=url.pathname,method=request.method,formLogin=path==="/api/login"&&method==="POST"&&request.headers.get("Content-Type")?.includes("application/x-www-form-urlencoded");
@@ -64,7 +64,7 @@ export default {async fetch(request,env){
  if(op==="state"&&method==="PUT")op="state_put";
  if(method==="GET"&&getOps.has(op)){for(const key of ["spaceId","accountId","after","v"])if(url.searchParams.has(key))p[key]=url.searchParams.get(key)}
  else if((method==="POST"&&postOps.has(op))||(method==="PUT"&&op==="state_put")){
- const type=request.headers.get("Content-Type")||"";const limit=op==="import"?1900000:op==="state_put"?1500000:op==="profile"?100000:16000;
+ const type=request.headers.get("Content-Type")||"";const limit=op==="import"?1900000:op==="state_put"?1500000:(op==="profile"||op==="team_settings")?100000:16000;
  const raw=await readBody(request,limit);
  if(formLogin)p=Object.fromEntries(new URLSearchParams(raw));else{if(!type.includes("application/json"))return fail("JSON required",415);try{p=JSON.parse(raw)}catch{return fail("Invalid request")}if(!p||typeof p!=="object"||Array.isArray(p))return fail("Invalid request")}
  if(op==="state_put"&&url.searchParams.has("spaceId"))p.spaceId=url.searchParams.get("spaceId");
@@ -79,8 +79,16 @@ export default {async fetch(request,env){
  const cookie=cookieName+"="+t+cookieBase+(p.remember?"; Max-Age=2592000":"");
  return formLogin?redirect("/",cookie):json(r,200,{"Set-Cookie":cookie});
  }
+ if(op==="invite_public_preview"){
+ if(typeof p.token!=="string"||!/^[a-f0-9]{48}$/.test(p.token))return json({status:"expired"});
+ const r=await rpc(op,{token:p.token},"",ip,env);
+ if(r?.error)return fail(r.error,r.status||400);
+ if(r?.status!=="active")return json({status:"expired"});
+ const avatar=r.avatar==="/overspill-mark.svg"||webpBytes(r.avatar)?r.avatar:null;
+ return json({status:"active",name:r.name,avatar,memberCount:r.memberCount});
+ }
  if(!isToken(token))return fail("Sign in required",401);
- if(op==="profile"&&p.avatar!==null&&!webpBytes(p.avatar))return fail("Choose a valid optimized WebP image",400);
+ if((op==="profile"||op==="team_settings"&&Object.hasOwn(p,"avatar"))&&p.avatar!==null&&!webpBytes(p.avatar))return fail("Choose a valid optimized WebP image",400);
  const r=await rpc(op,p,token,ip,env);
  if(r?.error)return fail(r.error,r.status||400);
  if(op==="logout")return json({},200,{"Set-Cookie":clearCookie});

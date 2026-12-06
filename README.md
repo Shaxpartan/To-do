@@ -30,21 +30,21 @@ A self-hosted task manager with a private space for personal work and separate s
 
 ### Guest and accounts
 
-- **Continue as guest** starts immediately, with no account or recovery questions. Guest tasks and projects stay in that browser; guests can't create or join teams.
+- **Continue as guest** starts immediately, with no account or recovery questions. First Flight and Weekend Reset come with a few editable tasks and subtasks. Guest tasks and projects stay in that browser; guests can't create or join teams.
 - Create a new account to bring guest tasks and projects into its private **Personal** space. Signing in to an existing account doesn't import guest data. Guest data isn't synced and can be lost if browser storage is cleared.
-- Register with a username and a password of 8–128 characters. Set three recovery questions, with room for two optional ones. Copy or download the one-time recovery code as a text file and keep it somewhere private.
+- Register with a username and a password of 8–128 characters. New usernames must contain at least three letters; letters, digits, and internal spaces are allowed, up to 15 characters. Set three recovery questions, with room for two optional ones. Copy or download the one-time recovery code as a text file and keep it somewhere private.
 - Manage your profile picture, appearance, and password and recovery settings separately from team settings.
 
 ### Teams and backups
 
 - Switch between **Personal** and the teams you belong to. **Browse teams** is separate from the current team's settings, members, and invites.
-- Teams are private by default. Owners and admins can enable discovery, where new members join as viewers. Invite links can expire, be revoked, and have a use limit.
+- Teams are private by default. Owners and admins can enable discovery, where new members join as viewers. Invite links preview the team name, photo, and member count before sign-in. Opening a preview doesn’t use up the link. Admins can copy active links, set a use limit, or revoke them.
 - Team presence shows teammates with the same team open. It's on by default for teams, can be turned off, and never applies to Personal.
 - Download a JSON backup of **Personal**, a selected **Team**, one **Project**, or **All data**. Choose a team without switching to it first. Imports add copies instead of overwriting tasks; they don't restore credentials, membership permissions, or invitations.
 
 ### Inbox reminders and sync
 
-- Inbox shows an unread count for approaching deadlines. Reminders stay in the app, group by task, and don't send email or push notifications.
+- The notification bell shows unread due-date reminders. Open the preview, see all notifications, or jump straight to the task or subtask. Todo doesn't send email or push reminders.
 - On refresh, Todo checks your session before deciding whether to show sign-in. Hover, focus, or tap the sync icon for an explanation of its status.
 
 ## Team permissions
@@ -56,7 +56,7 @@ A self-hosted task manager with a private space for personal work and separate s
 | Editor | Add and edit tasks and projects. |
 | Viewer | Read team tasks and projects without changing them. |
 
-Editors and viewers can leave a team. Owners and admins cannot leave using **Leave team**. A kick removes membership; a ban also blocks rejoining through discovery and invites until lifted. Deleting a team requires its exact name and removes it from normal app access without immediately erasing its stored data. Platform administration is separate from team ownership and doesn't grant access to other users' private Personal spaces.
+Admins can change other members’ roles; only owners can transfer ownership. Editors and viewers can leave a team. Owners and admins cannot leave using **Leave team**. A kick removes membership; a ban also blocks rejoining through discovery and invites until lifted. Deleting a team requires its exact name and removes it from normal app access without immediately erasing its stored data. Platform administration is separate from team ownership and doesn't grant access to other users' private Personal spaces.
 
 ## Architecture
 
@@ -77,7 +77,7 @@ grant execute on function public.todo_v2_api(text,jsonb,text,text) to anon;
 
 Keep the internal tables private. If a custom pre-request hook is installed, allow only the Todo POST RPC path with the correct server secret; leave other rules intact.
 
-**Existing instance?** Back up the database and check what has already been applied before making changes. Don't replay the fresh-install schema on an existing database. A compatible v2 database can use the [password minimum](database/v2-password-minimum.sql) and [team moderation](database/v2-team-moderation.sql) migrations if it still needs them. The team migration checks the existing function definitions before updating them. A v1 deployment needs a separate account and workspace cutover; see the [enterprise upgrade notes](docs/enterprise-upgrade.md).
+**Existing instance?** Back up the database and check what has already been applied before making changes. Don't replay the fresh-install schema on an existing database. A compatible v2 database can use the [password minimum](database/v2-password-minimum.sql) and [team moderation](database/v2-team-moderation.sql) migrations if it still needs them. Then apply [username rules](database/v2-username-policy.sql) and [team photos and invites](database/v2-public-invite-team-appearance.sql), in that order. The migrations check the existing function definitions before updating them. A v1 deployment needs a separate account and workspace cutover; see the [enterprise upgrade notes](docs/enterprise-upgrade.md).
 
 ### 2. Configure Cloudflare
 
@@ -95,7 +95,7 @@ Use a Turnstile widget for your deployment hostname. New accounts are stored in 
 
 ### 3. Verify the deployment
 
-Run the [storage](database/v2-storage-test.sql), [API](database/v2-api-test.sql), and [moderation](database/v2-team-moderation-test.sql) tests in a test database. Check signup and recovery, two separate users' Personal spaces, cross-team authorization, invite expiration and revocation, and a backup export/import cycle before inviting your team.
+Run the [storage](database/v2-storage-test.sql), [API](database/v2-api-test.sql), [moderation](database/v2-team-moderation-test.sql), [username](database/v2-username-policy-test.sql), and [invite and appearance](database/v2-public-invite-team-appearance-test.sql) tests in a test database. Check signup and recovery, two separate users' Personal spaces, cross-team authorization, invite expiration and revocation, and a backup export/import cycle before inviting your team.
 
 ## Security and operating limits
 

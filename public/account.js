@@ -1,6 +1,6 @@
 (()=>{"use strict";
 const $=s=>document.querySelector(s),app=()=>window.todoApp,state=()=>app()?.getState(),rec=()=>window.todoRecovery;
-async function api(op,p,method="POST",timeout=25000){if(state()?.guest)throw Error("Sign in to use account and team features.");const url=new URL("/api/"+op,location.origin);if(method==="GET"&&p)for(const [k,v] of Object.entries(p))url.searchParams.set(k,v);const r=await fetch(url,{method,credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:method==="GET"?undefined:JSON.stringify(p||{}),signal:AbortSignal.timeout(timeout)});let out;try{out=await r.json()}catch{throw Error("Service unavailable")}if(!r.ok)throw Error(out.error||"Request failed");return out}
+async function api(op,p,method="POST",timeout=25000){if(state()?.guest)throw Error("Sign in to use account and team features.");const url=new URL("/api/"+op,location.origin);if(method==="GET"&&p)for(const [k,v] of Object.entries(p))url.searchParams.set(k,v);const r=await fetch(url,{method,credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:method==="GET"?undefined:JSON.stringify(p||{}),signal:AbortSignal.timeout(timeout)});let out;try{out=await r.json()}catch{throw Error("Service unavailable")}if(!r.ok){const e=Error(out.error||"Request failed");e.status=r.status;throw e}return out}
 const txt=(id,value)=>$(id).textContent=value,hidden=(id,on)=>$(id).classList.toggle("hidden",on);
 function err(id,value=""){const el=$(id+" .dialog-error");if(el){el.classList.remove("success-status");el.textContent=value}}
 function open(id){for(const d of document.querySelectorAll("dialog[open]"))if("#"+d.id!==id)d.close();err(id);if(!$(id).open)$(id).showModal()}
@@ -16,19 +16,68 @@ $("#setupDialog").addEventListener("cancel",e=>{if(e.currentTarget.dataset.requi
 $("#setupLogout").onclick=async()=>{try{await api("logout",{})}finally{location.reload()}};
 $("#setupForm").onsubmit=run("#setupDialog",async e=>{const f=e.currentTarget,p=formData(f);p.questions=rec().questions(f);const out=await api("setup",p);f.reset();$("#setupDialog").close();rec().showCode(out.recoveryCode,()=>location.reload())});
 function setPhoto(el,n,src){el.replaceChildren(document.createTextNode(n.slice(0,2).toUpperCase()));if(typeof src==="string"&&src.startsWith("/api/avatar?")){const img=document.createElement("img");img.className="avatar-photo";img.src=src;img.alt="";img.onerror=()=>img.remove();el.append(img)}}
-function account(){const s=state();if(!s)return;open("#accountDialog");txt("#accountName",s.user);txt("#accountRole",s.platformAdmin?"Platform administrator":"Your account");setPhoto($("#accountAvatar"),s.user,s.data.avatars?.[s.user]);hidden("#adminUsers",!s.platformAdmin);$("#avatarForm").reset()}
+function account(){const s=state();if(!s)return;open("#accountDialog");paintTheme();txt("#accountName",s.user);txt("#accountRole",s.platformAdmin?"Platform administrator":"Your account");setPhoto($("#accountAvatar"),s.user,s.data.avatars?.[s.user]);hidden("#adminUsers",!s.platformAdmin);hidden("#accountBackup",!!s.guest);hidden("#changeRecovery",!!s.guest);$("#avatarForm").reset();$(".account-photo-editor").open=false}
 $("#profile").onclick=$("#settings").onclick=$("#sidebarSettings").onclick=()=>{$("#sidebar").classList.remove("open");account()};
 $("#changeRecovery").onclick=()=>setup(false);
 async function encodeAvatar(file){if(!file||file.size>8*1024*1024||!["image/jpeg","image/png","image/webp"].includes(file.type))throw Error("Choose a JPEG, PNG or WebP image under 8 MB.");const bitmap=await createImageBitmap(file);try{if(bitmap.width*bitmap.height>40000000)throw Error("Image dimensions too large");const side=Math.min(bitmap.width,bitmap.height),canvas=document.createElement("canvas");canvas.width=canvas.height=256;canvas.getContext("2d").drawImage(bitmap,(bitmap.width-side)/2,(bitmap.height-side)/2,side,side,0,0,256,256);for(const quality of [.8,.65,.45,.3]){const out=canvas.toDataURL("image/webp",quality);if(out.startsWith("data:image/webp;")&&out.length<87000)return out}throw Error("Could not optimize image")}finally{bitmap.close()}}
 $("#avatarForm").onsubmit=run("#accountDialog",async e=>{const file=e.currentTarget.elements.image.files[0];await api("profile",{avatar:await encodeAvatar(file)});await app().refresh();account();err("#accountDialog","Picture saved.")});
 $("#removeAvatar").onclick=run("#accountDialog",async()=>{await api("profile",{avatar:null});await app().refresh();account()});
-$("#workspaceSelect").onchange=async e=>{if(!await app().switchSpace(e.target.value)&&state())e.target.value=space()};
-let previewToken=null;
+$("#switchWorkspace").onclick=()=>{
+ const s=state();if(!s||s.guest)return;
+ open("#workspacePicker");
+ const root=$("#workspaceChoices");root.replaceChildren();
+ for(const item of s.spaces||[]){
+  const control=button("",async()=>{if(item.id===s.spaceId){$("#workspacePicker").close();return}if(await app().switchSpace(item.id))$("#sidebar").classList.remove("open")});
+  const name=document.createElement("strong"),roleLabel=document.createElement("small");
+  name.textContent=item.name;roleLabel.textContent=item.id===s.spaceId?"Current":item.personal?"Personal":item.role;
+  control.append(name,roleLabel);root.append(control);
+ }
+};
+const themeButtons=[...document.querySelectorAll("[data-theme-choice]")],themePicker=$("#accountThemePicker");
+function paintTheme(){for(const b of themeButtons)b.setAttribute("aria-pressed",String(b.dataset.themeChoice===themePicker.value))}
+themeButtons.forEach(b=>b.onclick=()=>{themePicker.value=b.dataset.themeChoice;themePicker.dispatchEvent(new Event("change"));paintTheme()});
+document.addEventListener("DOMContentLoaded",()=>queueMicrotask(paintTheme));
+window.addEventListener("storage",e=>{if(e.key==="overspill-todo-theme")queueMicrotask(paintTheme)});
+let previewToken=null,inviteRun=0;
+const inviteDialog=$("#inviteDialog"), inviteJoin=$("#acceptInvite"), inviteRetry=$("#retryInvite"), inviteAuth=$("#inviteAuthActions");
 function parseInvite(value){let v=value.trim();if(/^[a-f0-9]{48}$/.test(v))return v;try{const u=new URL(v);if(u.origin!==location.origin)throw Error();v=new URLSearchParams(u.hash.slice(1)).get("invite")||"";if(/^[a-f0-9]{48}$/.test(v))return v}catch{}throw Error("Paste a valid invitation link or code.")}
-async function previewInvite(value){const token=parseInvite(value),p=await api("invite_preview",{token});previewToken=token;open("#inviteDialog");txt("#inviteInfo","Join "+p.name+" as "+p.role+"?");}
-$("#joinTeamForm").onsubmit=run("#teamDialog",async e=>previewInvite(formData(e.currentTarget).invite));
-$("#acceptInvite").onclick=run("#inviteDialog",async()=>{if(!previewToken)return;const r=await api("invite_join",{token:previewToken});rec().clearPending("invite");previewToken=null;$("#inviteDialog").close();await app().switchSpace(r.spaceId)});
-$("#declineInvite").onclick=()=>{previewToken=null;rec().clearPending("invite");$("#inviteDialog").close()};
+function inviteView(kind,data={}){
+ const names={loading:"Loading invitation…",expired:"Link expired",error:"Couldn’t load this invite",active:data.name};
+ const active=kind==="active",photo=$("#invitePhoto");
+ txt("#inviteTitle",names[kind]);txt("#inviteEyebrow","Team invitation");
+ txt("#inviteInfo",active?new Intl.NumberFormat().format(data.memberCount)+(data.memberCount===1?" member":" members"):kind==="expired"?"This invitation no longer works. Ask a team admin for a new link.":kind==="error"?"Check your connection and try again.":"");
+ inviteJoin.hidden=!active;inviteJoin.textContent="Join team";inviteRetry.hidden=kind!=="error";inviteAuth.hidden=true;
+ photo.hidden=!active;photo.replaceChildren();
+ if(active){photo.textContent=data.name.trim().split(/ +/).slice(0,2).map(s=>s[0]||"").join("").toUpperCase()||"T";
+ if(typeof data.avatar==="string"&&(data.avatar==="/overspill-mark.svg"||/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(data.avatar))){const img=document.createElement("img");img.alt="";img.src=data.avatar;img.onerror=()=>img.remove();photo.append(img)}}
+}
+async function previewInvite(token){
+ const runId=++inviteRun;previewToken=token;open("#inviteDialog");inviteView("loading");$("#inviteTitle").focus();
+ try{
+  const r=await fetch("/api/invite_public_preview",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},signal:AbortSignal.timeout(15000),body:JSON.stringify({token})});
+  if(!r.ok)throw Error("Preview unavailable");const data=await r.json();if(runId!==inviteRun)return;
+  inviteView(data.status==="active"&&typeof data.name==="string"&&Number.isInteger(data.memberCount)?"active":"expired",data);
+ }catch{if(runId===inviteRun)inviteView("error")}
+}
+function offerInvitation(force=false){const token=rec().pending.invite;if(token&&(force||!inviteDialog.open))void previewInvite(token)}
+$("#joinTeamForm").onsubmit=run("#teamDialog",async e=>previewInvite(parseInvite(formData(e.currentTarget).invite)));
+inviteRetry.onclick=()=>{if(previewToken)void previewInvite(previewToken)};
+inviteJoin.onclick=run("#inviteDialog",async()=>{
+ if(!previewToken)return;
+ const s=state();
+ if(!s||s.guest){inviteJoin.hidden=true;inviteAuth.hidden=false;$("#inviteSignIn").focus();return}
+ const token=previewToken;
+ try{
+  inviteJoin.textContent="Joining…";const r=await api("invite_join",{token});rec().clearPending("invite");previewToken=null;inviteDialog.close();await app().switchSpace(r.spaceId);
+ }catch(e){if([404,410].includes(e.status)){if(previewToken===token)await previewInvite(token);return}throw e}
+ finally{inviteJoin.textContent="Join team"}
+});
+function dismissInvitation(){rec().clearPending("invite");inviteDialog.close()}
+$("#declineInvite").onclick=dismissInvitation;
+inviteDialog.addEventListener("cancel",e=>{e.preventDefault();dismissInvitation()});
+inviteDialog.addEventListener("close",()=>{if(!inviteDialog.open){inviteRun++;previewToken=null}});
+$("#inviteSignIn").onclick=()=>{inviteDialog.close();if(state()?.guest)$("#guestSignIn").click();$("#username").focus()};
+$("#inviteSignUp").onclick=()=>{inviteDialog.close();rec().openAuth("register")};
 const TEAM_SETTINGS="#teamSettingsDialog";
 const teamPanelButtons=[...document.querySelectorAll("[data-team-panel]")];
 let discoveryRun=0;
@@ -63,8 +112,18 @@ async function invites(){
   const r=await api("invite_list",{spaceId:sid},"GET");if(space()!==sid)return;
   root.replaceChildren();
   for(const i of r.invites||[]){
-   const inactive=i.revoked||new Date(i.expires_at)<=new Date()||i.uses>=i.max_uses;
-   line(root,i.role+" · "+i.uses+"/"+i.max_uses+" uses"+(inactive?" · inactive":" · expires "+new Date(i.expires_at).toLocaleDateString()),...(inactive?[]:[button("Revoke",run(TEAM_SETTINGS,async()=>{await api("invite_revoke",{spaceId:sid,inviteId:i.id});await invites()}))]));
+   if(i.revoked)continue;
+   const inactive=new Date(i.expires_at)<=new Date()||i.uses>=i.max_uses,action=[];
+   const manageable=role()==="owner"||i.role!=="admin";
+   if(!inactive&&typeof i.token==="string"&&/^[a-f0-9]{48}$/.test(i.token))action.push(button("Copy link",async()=>{revealInvite(i.id,i.token);await $("#copyInvite").onclick()}));
+   if(manageable)action.push(button("Revoke",run(TEAM_SETTINGS,async()=>{
+    if(!confirm("Revoke this invitation? Anyone with the link will lose access to it."))return;
+    await api("invite_revoke",{spaceId:sid,inviteId:i.id});
+    if($("#inviteLinkBox").dataset.id===i.id){hidden("#inviteLinkBox",true);$("#inviteLink").value="";delete $("#inviteLinkBox").dataset.id}
+    await invites();
+   })));
+   const label=i.role[0].toUpperCase()+i.role.slice(1)+" · "+i.uses+"/"+i.max_uses+" uses";
+   line(root,label+(inactive?" · Expired":" · Expires "+new Date(i.expires_at).toLocaleDateString()),...action);
   }
   listEmpty(root,"No invitations yet.");
  }catch{if(space()===sid){root.replaceChildren();line(root,"Could not load invitations.",button("Try again",invites))}}
@@ -86,27 +145,102 @@ function renderMembers(){
  const root=$("#memberManage"),s=state();
  root.replaceChildren();if(!s||!canManage())return;
  for(const m of s.memberDetails||[]){
-  const editable=m.username!==s.user&&m.role!=="owner"&&(s.role==="owner"||m.role!=="admin");
-  if(!editable){line(root,m.username+" · "+m.role);continue}
+  const editable=m.username!==s.user&&m.role!=="owner",moderatable=editable&&(s.role==="owner"||m.role!=="admin");
+  const row=document.createElement("div"),identity=document.createElement("div"),profile=document.createElement("span"),label=document.createElement("div"),name=document.createElement("strong"),roleLabel=document.createElement("small");
+  row.className="member-row";identity.className="member-identity";profile.className="avatar";
+  setPhoto(profile,m.username,s.data.avatars?.[m.username]);name.textContent=m.username+(m.username===s.user?" (you)":"");roleLabel.textContent=m.role[0].toUpperCase()+m.role.slice(1);label.append(name,roleLabel);identity.append(profile,label);
+  row.append(identity);root.append(row);
+  if(!editable)continue;
+  const controls=document.createElement("div");controls.className="member-role-controls";
   const select=document.createElement("select");select.setAttribute("aria-label","Role for "+m.username);
-  for(const r of(s.role==="owner"?["owner","admin","editor","viewer"]:["editor","viewer"]))select.add(new Option(r,r));
+  for(const r of(s.role==="owner"?["owner","admin","editor","viewer"]:["admin","editor","viewer"]))select.add(new Option(r[0].toUpperCase()+r.slice(1),r));
   select.value=m.role;
-  select.onchange=run(TEAM_SETTINGS,async()=>{
-   if(!confirm("Change "+m.username+"'s role to "+select.value+"?")){select.value=m.role;return}
-   try{await api("member_role",{spaceId:s.spaceId,accountId:m.id,role:select.value})}catch(e){select.value=m.role;throw e}
-   await app().refresh();renderMembers()
+  const save=button("Save role",async()=>{
+   const next=select.value;if(next===m.role||save.disabled||space()!==s.spaceId||!canManage())return;
+   save.disabled=true;select.disabled=true;save.textContent="Saving…";
+   err(TEAM_SETTINGS);
+   try{
+    await api("member_role",{spaceId:s.spaceId,accountId:m.id,role:next});
+    await app().refresh();
+    if(space()===s.spaceId){
+     renderMembers();
+     const updated=[...root.querySelectorAll("select")].find(el=>el.getAttribute("aria-label")==="Role for "+m.username);
+     if(updated)updated.focus();else $("[data-settings-panel=members]").focus();
+     err(TEAM_SETTINGS,m.username+" is now "+next+".");$(TEAM_SETTINGS+" .dialog-error").classList.add("success-status");
+    }
+   }catch(e){
+    if(space()===s.spaceId){
+     select.value=m.role;select.disabled=false;save.textContent="Save role";save.hidden=true;save.disabled=false;
+     select.focus();err(TEAM_SETTINGS,e.message||"Could not change this role. Try again.");
+    }
+   }
   });
+  save.hidden=true;save.setAttribute("aria-label","Save role for "+m.username);
+  select.onchange=()=>{err(TEAM_SETTINGS);save.hidden=select.value===m.role};
+  controls.append(select,save);
   const actions=document.createElement("div");actions.className="member-actions";
-  for(const [label,operation,description] of [["Kick","member_remove","They can rejoin with an eligible invite or through discovery."],["Ban","member_ban","They will be removed and cannot rejoin unless unbanned."]]){
+  if(moderatable)for(const [label,operation,description] of [["Kick","member_remove","They can rejoin with an eligible invite or through discovery."],["Ban","member_ban","They will be removed and cannot rejoin unless unbanned."]]){
    const b=button(label,run(TEAM_SETTINGS,async()=>{
     if(!confirm(label+" "+m.username+"? "+description))return;
     await api(operation,{spaceId:s.spaceId,accountId:m.id});await app().refresh();renderMembers();
     if(operation==="member_ban"&&$(".team-bans").open)await bans()
    }),label==="Ban"?"danger":"secondary");b.setAttribute("aria-label",label+" "+m.username);actions.append(b);
   }
-  line(root,m.username,select,actions);
+  row.append(controls);if(actions.childElementCount)row.append(actions);
  }
 }
+const teamPhotoForm=$("#teamPhotoForm"),teamPhotoInput=teamPhotoForm.elements.image;
+const teamPhotoSave=teamPhotoForm.querySelector("[type=submit]"),teamPhotoRemove=$("#removeTeamPhoto");
+let teamPhotoSaved=null,teamPhotoDraft=null,teamPhotoRun=0,teamPhotoBusy=false;
+function safeTeamPhoto(value){
+ if(value==="/overspill-mark.svg")return value;
+ return typeof value==="string"&&value.length<=90000&&/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)?value:null;
+}
+function renderTeamPhoto(){
+ const s=state(),preview=$("#teamPhotoPreview"),photo=teamPhotoDraft||teamPhotoSaved;
+ const initial=Array.from(s?.spaceName||"Team")[0].toUpperCase();
+ preview.replaceChildren(document.createTextNode(initial));
+ if(photo){preview.textContent="";const img=document.createElement("img");img.src=photo;img.alt="";img.onerror=()=>{preview.textContent=initial};preview.append(img)}
+ teamPhotoInput.disabled=teamPhotoBusy;
+ teamPhotoSave.disabled=teamPhotoBusy||!teamPhotoDraft;
+ teamPhotoRemove.disabled=teamPhotoBusy;
+ hidden("#removeTeamPhoto",!teamPhotoSaved||teamPhotoSaved==="/overspill-mark.svg");
+}
+function resetTeamPhoto(s){
+ teamPhotoRun++;teamPhotoBusy=false;teamPhotoSaved=safeTeamPhoto(s.teamAvatar);teamPhotoDraft=null;
+ teamPhotoForm.reset();txt("#teamPhotoStatus","");renderTeamPhoto();
+}
+teamPhotoInput.onchange=async()=>{
+ const gen=++teamPhotoRun,sid=space(),file=teamPhotoInput.files[0];
+ teamPhotoDraft=null;txt("#teamPhotoStatus",file?"Preparing preview…":"");renderTeamPhoto();
+ if(!file)return;
+ try{
+  const value=await encodeAvatar(file);
+  if(gen!==teamPhotoRun||sid!==space()||!$(TEAM_SETTINGS).open)return;
+  teamPhotoDraft=safeTeamPhoto(value);
+  if(!teamPhotoDraft)throw Error("Could not prepare this picture.");
+  txt("#teamPhotoStatus","Preview ready. Save photo to apply it.");
+ }catch(error){
+  if(gen!==teamPhotoRun||sid!==space())return;
+  teamPhotoForm.reset();txt("#teamPhotoStatus",error.message||"Could not open that photo.");
+ }finally{if(gen===teamPhotoRun&&sid===space())renderTeamPhoto()}
+};
+async function saveTeamPhoto(value){
+ const sid=space();if(!canManage()||teamPhotoBusy)return;
+ teamPhotoBusy=true;const gen=++teamPhotoRun;renderTeamPhoto();
+ txt("#teamPhotoStatus",value?"Saving photo…":"Removing photo…");
+ try{
+  const out=await api("team_settings",{spaceId:sid,avatar:value});
+  if(gen!==teamPhotoRun||sid!==space())return;
+  teamPhotoSaved=safeTeamPhoto(out.teamAvatar);teamPhotoDraft=null;teamPhotoForm.reset();
+  txt("#teamPhotoStatus",value?"Team photo saved.":"Team photo removed.");
+  await app().refresh();
+ }catch(error){
+  if(gen===teamPhotoRun&&sid===space())txt("#teamPhotoStatus",error.message||"Could not update the team photo. Try again.");
+ }finally{if(gen===teamPhotoRun&&sid===space()){teamPhotoBusy=false;renderTeamPhoto()}}
+}
+teamPhotoForm.onsubmit=e=>{e.preventDefault();if(teamPhotoDraft)void saveTeamPhoto(teamPhotoDraft)};
+teamPhotoRemove.onclick=()=>{if(teamPhotoSaved&&teamPhotoSaved!=="/overspill-mark.svg"&&confirm("Remove this team photo?"))void saveTeamPhoto(null)};
 const settingsPanelButtons=[...document.querySelectorAll("[data-settings-panel]")];
 function showSettingsPanel(name){
  err(TEAM_SETTINGS);
@@ -126,7 +260,7 @@ function teamSettings(){
   const f=$("#teamSettingsForm");f.elements.name.value=s.spaceName;f.elements.discoverable.checked=!!s.discoverable;f.elements.presence.checked=!!s.presenceEnabled;
   const invite=$("#inviteForm");invite.reset();invite.elements.role.querySelector('[value="admin"]').disabled=s.role!=="owner";
   const del=$("#deleteTeamForm");del.reset();del.querySelector("button").disabled=true;txt("#deleteTeamName",s.spaceName);
-  renderMembers();showSettingsPanel("general");
+  resetTeamPhoto(s);renderMembers();showSettingsPanel("general");
  }
 }
 $(".team-bans").addEventListener("toggle",e=>{if(e.currentTarget.open&&$(TEAM_SETTINGS).open)void bans()});
@@ -139,9 +273,13 @@ $("#teamSettingsForm").onsubmit=run(TEAM_SETTINGS,async e=>{
  await app().refresh();const s=state();if(s){
   txt("#currentTeamName",s.spaceName+" settings");txt("#deleteTeamName",s.spaceName);$("#deleteTeamForm").reset();$("#deleteTeamForm button").disabled=true;
  }
- err(TEAM_SETTINGS,"Team settings saved.");
+ err(TEAM_SETTINGS,"Team settings saved.");$(TEAM_SETTINGS+" .dialog-error").classList.add("success-status");
 });
-$("#inviteForm").onsubmit=run(TEAM_SETTINGS,async e=>{if(!canManage())return;const p=formData(e.currentTarget);p.spaceId=space();const r=await api("invite_create",p);$("#inviteLink").value=link("invite",r.token);hidden("#inviteLink",true);hidden("#inviteLinkBox",false);txt("#copyInviteStatus","");await invites()});
+function revealInvite(id,token){
+ $("#inviteLinkBox").dataset.id=id||"";$("#inviteLink").value=link("invite",token);
+ hidden("#inviteLink",true);hidden("#inviteLinkBox",false);txt("#copyInviteStatus","");
+}
+$("#inviteForm").onsubmit=run(TEAM_SETTINGS,async e=>{if(!canManage())return;const p=formData(e.currentTarget);p.spaceId=space();const r=await api("invite_create",p);revealInvite(r.inviteId??r.id,r.token);await invites()});
 $("#copyInvite").onclick=async()=>{
  const input=$("#inviteLink");if(!input.value)return;
  try{await navigator.clipboard.writeText(input.value);txt("#copyInviteStatus","Link copied.");hidden("#inviteLink",true)}
@@ -200,7 +338,7 @@ $("#downloadBackup").onclick=run("#backupDialog",async()=>{
 $("#importForm").onsubmit=run("#backupDialog",async e=>{const form=e.currentTarget,file=form.elements.file.files[0];if(!file||file.size>1800000)throw Error("Choose a JSON backup under 1.8 MB.");let data;try{data=JSON.parse(await file.text())}catch{throw Error("Invalid JSON file")}if(!confirm("Import new copies from this backup? Existing tasks will be kept."))return;await api("import",{spaceId:space(),backup:data});await app().refresh();form.reset();err("#backupDialog","Import complete.");$("#backupDialog .dialog-error").classList.add("success-status")});
 $("#welcomeTeams").onclick=()=>teams();$("#welcomePersonal").onclick=async()=>{const s=state();$("#welcomeDialog").close();if(s)await app().switchSpace(s.spaces.find(x=>x.personal).id)};
 let handled=false;
-function onState(s){if(!s)return;hidden("#currentTeamSettings",!!s.personal);const sel=$("#workspaceSelect");const items=s.spaces||[];sel.replaceChildren(...items.map(x=>new Option(x.name+(x.personal?"":" · "+x.role),x.id)));sel.value=s.spaceId;txt("#teamLabel",s.spaceName+(s.personal?"":" · "+s.role));if(!handled){handled=true;const pending=rec().pending;if(pending.invite){setTimeout(()=>previewInvite(pending.invite).catch(e=>{rec().clearPending("invite");teams().catch(()=>{});err("#teamDialog",e.message)}),0)}else{try{if(sessionStorage.getItem("todo-welcome")==="1"){sessionStorage.removeItem("todo-welcome");setTimeout(()=>open("#welcomeDialog"),0)}}catch{}}}presence(s)}
+function onState(s){if(!s)return;hidden("#currentTeamSettings",!!s.personal);txt("#pickedSpaceName",s.spaceName);txt("#pickedSpaceLabel",s.personal?"Workspace":"Team");txt("#teamLabel",s.personal?"":s.spaceName+" Members");if(!handled){handled=true;const pending=rec().pending;if(pending.invite){setTimeout(offerInvitation,0)}else{try{if(sessionStorage.getItem("todo-welcome")==="1"){sessionStorage.removeItem("todo-welcome");setTimeout(()=>open("#welcomeDialog"),0)}}catch{}}}presence(s)}
 let lastPresence=0,lastSpace="",presenceBusy=false,lastSuccess=0,presenceSignature="";
 function showPresence(s,names){
  const root=$("#presenceIndicator");if(!root)return;
@@ -226,5 +364,5 @@ function presence(s=state()){
 }
 setInterval(()=>presence(),1000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible")showPresence(null,[]);else{lastPresence=0;presence()}});
-window.todoAccount={setup,onState,backup};
+window.todoAccount={setup,onState,backup,offerInvitation};
 })();

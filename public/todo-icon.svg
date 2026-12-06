@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" role="img" aria-labelledby="title">
+  <title id="title">Overspill Todo</title>
+  <defs>
+    <linearGradient id="tile" x2="100%" y2="100%" gradientUnits="objectBoundingBox">
+      <stop stop-color="#9766ff"/>
+      <stop offset=".48" stop-color="#5b38e7"/>
+      <stop offset="1" stop-color="#2920a6"/>
+    </linearGradient>
+    <clipPath id="tile-clip"><rect x="10" y="10" width="172" height="172" rx="39"/></clipPath>
+  </defs>
+  <rect x="10" y="10" width="172" height="172" rx="39" fill="url(#tile)"/>
+  <g clip-path="url(#tile-clip)">
+    <path d="M7 106 120-7h34L7 140zm83 81 99-98v38l-62 62z" fill="#fff" opacity=".07"/>
+    <rect x="58" y="59" width="90" height="96" rx="16" fill="#21198d" opacity=".38"/>
+    <rect x="56" y="56" width="89" height="95" rx="16" fill="#b0a3ff"/>
+    <rect x="46" y="46" width="89" height="97" rx="16" fill="#faf9ff"/>
+    <path d="m61 72 6 6 11-12m-17 30 6 6 11-12" fill="none" stroke="#4d30cf" stroke-linecap="round" stroke-linejoin="round" stroke-width="5.5"/>
+    <path d="M90 73h30m-30 24h30m-30 24h30" fill="none" stroke="#8e80e8" stroke-linecap="round" stroke-width="5.5"/>
+    <rect x="62" y="114" width="14" height="14" rx="3.5" fill="none" stroke="#8e80e8" stroke-width="3.5"/>
+  </g>
+</svg>
