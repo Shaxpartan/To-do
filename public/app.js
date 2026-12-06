@@ -11,7 +11,7 @@ const avatar=n=>'<span class="avatar" title="'+esc(n)+'">'+esc(initials(n))+'</s
 function options(items,value,placeholder){return '<option value="">'+esc(placeholder)+'</option>'+items.map(i=>{const k=typeof i==="string"?i:i.id,label=typeof i==="string"?i:i.name;return '<option value="'+esc(k)+'" '+(k===value?"selected":"")+'>'+esc(label)+'</option>'}).join("")}
 async function api(path,method="GET",data){const r=await fetch("/api/"+path,{method,headers:{"Content-Type":"application/json"},body:data===undefined?undefined:JSON.stringify(data)});let out;try{out=await r.json()}catch{throw Error("Server response unavailable. Try again.")}if(!r.ok){const e=Error(out.error||"Request failed");e.status=r.status;throw e}return out}
 function message(text=""){ $("#notice").textContent=text;const d=$("dialog[open] .dialog-error");if(d)d.textContent=text }
-async function load(silent=false){if(busy||loading||drag)return;loading=true;try{const s=await api("state");if(busy||state&&s.revision<state.revision)return;state=s;user=s.user;members=s.members||[];$("#login").classList.add("hidden");$("#app").classList.remove("hidden");$("#loginError").textContent="";$("#sync").textContent="Synced";render()}catch(e){if(e.status===401){state=null;$("#login").classList.remove("hidden");$("#app").classList.add("hidden")}else{if(!silent){$("#loginError").textContent=e.message;message(e.message)}$("#sync").textContent="Connection unavailable"}}finally{loading=false}}
+async function load(silent=false){if(busy||loading||drag)return;loading=true;try{const s=await api("state");if(busy||drag||state&&s.revision<state.revision)return;state=s;user=s.user;members=s.members||[];$("#login").classList.add("hidden");$("#app").classList.remove("hidden");$("#loginError").textContent="";$("#sync").textContent="Synced";render()}catch(e){if(e.status===401){state=null;$("#login").classList.remove("hidden");$("#app").classList.add("hidden");startVerification()}else{if(!silent){$("#loginError").textContent=e.message;message(e.message)}$("#sync").textContent="Connection unavailable"}}finally{loading=false}}
 // Rebase non-overlapping edits on the newest shared revision, rather than replacing it.
 function equalData(a,b){if(a===b)return true;if(!a||!b||typeof a!=="object"||typeof b!=="object"||Array.isArray(a)!==Array.isArray(b))return false;const ka=Object.keys(a),kb=Object.keys(b);return ka.length===kb.length&&ka.every(k=>Object.hasOwn(b,k)&&equalData(a[k],b[k]))}
 function mergeWorkspace(base,local,remote,activity,orderIntent){
@@ -107,7 +107,7 @@ function syncProjectColors(){const selected=$("#projectForm").elements.color.val
 $("#projectSwatches").addEventListener("click",e=>{const b=e.target.closest("[data-project-color]");if(!b)return;$("#projectForm").elements.color.value=b.dataset.projectColor;syncProjectColors()});$("#projectForm").elements.color.addEventListener("input",syncProjectColors);
 
 async function moveTask(taskId,projectId,anchorId=null,after=false){
-  if(!state||busy||loading)return false;
+  if(!state||busy)return false;
   const task=tasks().find(t=>t.id===taskId);
   if(!task||anchorId===taskId||(projectId&&!projects().some(p=>p.id===projectId)))return false;
   const targetName=projects().find(p=>p.id===projectId)?.name||"Inbox";
