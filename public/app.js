@@ -148,10 +148,10 @@ function setupMobileDrawer(){
     if(!mobile.matches||!state||switching||drag||$("dialog[open]")||e.touches.length!==1)return;
     const t=e.touches[0], target=e.target;
     const open=sidebar.classList.contains("open");
-    if(target.closest("input,select,textarea,label,a[href],[contenteditable],[data-drag-task]"))return;
+    if(target.closest("input,select,textarea,label,[contenteditable],[data-drag-task],[role=slider],[data-horizontal-scroll]")||getSelection()?.type==="Range")return;
     if(open&&!sidebar.contains(target)&&target!==backdrop)return;
     // The outermost strip belongs to Android/iOS back gestures, not Todo.
-    if(!open&&(t.clientX<17||t.clientX>40||target.closest("button,[data-task-id],.track")))return;
+    if(!open&&(t.clientX<17||!app.contains(target)))return;
     gesture={id:t.identifier,x:t.clientX,y:t.clientY,start:performance.now(),open,width:sidebar.getBoundingClientRect().width,locked:false};
   },{passive:true});
   document.addEventListener("touchmove",e=>{
@@ -163,7 +163,7 @@ function setupMobileDrawer(){
     if(!g.locked){
       if(Math.abs(dy)>9&&Math.abs(dy)>=Math.abs(dx)*.75){cleanup();return}
       if(Math.abs(dx)<10||Math.abs(dx)<Math.abs(dy)*1.4)return;
-      if((g.open?dx>0:dx<0)||!e.cancelable){cleanup();return}
+      if((g.open?dx>0:dx<0)){cleanup();return}
       g.locked=true;
     }
     if(e.cancelable)e.preventDefault();
@@ -178,13 +178,15 @@ function setupMobileDrawer(){
     const g=gesture,t=[...e.changedTouches].find(t=>t.identifier===g.id);
     if(t&&g.locked){
       const distance=(t.clientX-g.x)*(g.open?-1:1);
-      if(distance>g.width*.32||(distance>32&&distance/Math.max(1,performance.now()-g.start)>.35))sidebar.classList.toggle("open",!g.open);
+      const room=g.open?g.x:document.documentElement.clientWidth-g.x;
+      const threshold=Math.min(g.width*.27,Math.max(24,room*.6));
+      if(distance>=threshold||(distance>=Math.min(38,threshold)&&distance/Math.max(1,performance.now()-g.start)>.35))sidebar.classList.toggle("open",!g.open);
       suppressClickUntil=performance.now()+350;
     }
     cleanup();
   },{passive:true});
   document.addEventListener("touchcancel",cleanup,{passive:true});
-  document.addEventListener("click",e=>{if(e.sourceCapabilities?.firesTouchEvents&&performance.now()<suppressClickUntil){e.preventDefault();e.stopImmediatePropagation()}},true);
+  document.addEventListener("click",e=>{if((e.pointerType==="touch"||e.sourceCapabilities?.firesTouchEvents)&&performance.now()<suppressClickUntil){e.preventDefault();e.stopImmediatePropagation()}},true);
 }
 setupMobileDrawer();
 
