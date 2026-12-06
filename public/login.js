@@ -1,4 +1,4 @@
-(()=>{"use strict";const $=s=>document.querySelector(s);let verificationStarted=false,widgetId=null,verified=false;
+(()=>{"use strict";if(window.__overspillLoginInitialized)return;window.__overspillLoginInitialized=true;const $=s=>document.querySelector(s);let verificationStarted=false,widgetId=null,verified=false;
 const loginErrors={credentials:"Incorrect username or password. Try again.",verification:"Security check expired or failed. Please try again.",origin:"Refresh the page and try again.",unavailable:"Sign-in is temporarily unavailable. Please try again."};
 function verificationStatus(text,ready=false,retry=false){verified=ready;$("#verifyStatus").textContent=text;$("#signIn").disabled=!ready;$("#retryVerify").classList.toggle("hidden",!retry)}
 async function startVerification(){
