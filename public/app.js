@@ -5,7 +5,7 @@ const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const color=c=>/^#[0-9a-f]{6}$/i.test(c||"")?c:"#7976ed";
 const id=()=>crypto.randomUUID(), dateKey=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"), today=()=>dateKey(new Date());
 const initials=n=>String(n||"?").slice(0,2).toUpperCase(), done=t=>t.status==="Done";
-let state=null,user="",members=[],view="all",editing=null,projectEditing=null,busy=false,loading=false,drag=null,activeSpace=null;try{activeSpace=sessionStorage.getItem("todo-space")}catch{}const writable=()=>!!state&&state.role!=="viewer";
+let state=null,user="",members=[],view="all",editing=null,projectEditing=null,busy=false,loading=false,drag=null,switching=false,activeSpace=null;try{activeSpace=sessionStorage.getItem("todo-space")}catch{}const writable=()=>!switching&&!!state&&state.role!=="viewer";
 const tasks=()=>state?.data.tasks||[],projects=()=>state?.data.projects||[];
 const projectFor=t=>projects().find(p=>p.id===t.project);
 const childrenOf=(parentId,list=tasks())=>list.filter(t=>t.parentId===parentId);
@@ -17,7 +17,7 @@ function avatarContent(n){if(state?.guest&&n==="Guest")return esc(initials(n))+'
 const avatar=n=>'<span class="avatar" title="'+esc(n)+'">'+avatarContent(n)+'</span>';
 document.addEventListener("error",e=>{if(e.target?.classList?.contains("avatar-photo"))e.target.remove()},true);
 function options(items,value,placeholder){return '<option value="">'+esc(placeholder)+'</option>'+items.map(i=>{const k=typeof i==="string"?i:i.id,label=typeof i==="string"?i:i.name;return '<option value="'+esc(k)+'" '+(k===value?"selected":"")+'>'+esc(label)+'</option>'}).join("")}
-async function api(path,method="GET",data){if(state?.guest)throw Error("Guest data stays on this device.");const target="/api/"+path+(path==="state"&&activeSpace?"?spaceId="+encodeURIComponent(activeSpace):"");const r=await fetch(target,{method,credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(15000),headers:{"Content-Type":"application/json"},body:data===undefined?undefined:JSON.stringify(data)});let out;try{out=await r.json()}catch{throw Error("Server response unavailable. Try again.")}if(!r.ok){const e=Error(out.error||"Request failed");e.status=r.status;throw e}return out}
+async function api(path,method="GET",data,spaceId=activeSpace){if(state?.guest)throw Error("Guest data stays on this device.");const target="/api/"+path+(path==="state"&&spaceId?"?spaceId="+encodeURIComponent(spaceId):"");const r=await fetch(target,{method,credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(15000),headers:{"Content-Type":"application/json"},body:data===undefined?undefined:JSON.stringify(data)});let out;try{out=await r.json()}catch{throw Error("Server response unavailable. Try again.")}if(!r.ok){const e=Error(out.error||"Request failed");e.status=r.status;throw e}return out}
 // Guest work never enters the signed-in state loader or the workspace API.
 const guestKey="overspill-todo-guest-v1",guestModeKey="overspill-todo-guest-active";
 const guestPalette=[
@@ -95,10 +95,80 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"){syncButton.classLis
 syncButton.addEventListener("blur",()=>syncButton.classList.remove("tip-open"));
 let bootPending=true;
 function finishBoot(){bootPending=false;$("#appBoot").classList.add("hidden")}
-$("#appBootRetry").onclick=()=>{ $("#appBootRetry").classList.add("hidden");$("#appBootTitle").textContent="Opening Todo";$("#appBootStatus").textContent="Checking your session…";load() };
+function bootStatus(failed){
+  $("#appBootTitle").textContent=failed?"Couldn’t open Todo":"Opening Todo";
+  $("#appBootStatus").textContent=failed?"Check your connection and try again.":"Checking your session…";
+  $("#appBootSpinner").classList.toggle("hidden",failed);
+  $("#appBootRetry").classList.toggle("hidden",!failed);
+}
+$("#appBootRetry").onclick=()=>{if(!loading){bootStatus(false);load()}};
 function message(text=""){ $("#notice").textContent=text;const d=$("dialog[open] .dialog-error");if(d)d.textContent=text }
-async function load(silent=false){if(state?.guest||busy||loading||drag)return;loading=true;setSync("Syncing");try{let next;try{next=await api("state")}catch(e){if(state?.guest)return;if(activeSpace&&(e.status===403||e.status===404)){activeSpace=null;try{sessionStorage.removeItem("todo-space")}catch{}state=null;next=await api("state")}else throw e}if(state?.guest)return;if(busy||drag||state&&state.spaceId===next.spaceId&&next.revision<state.revision){if(!busy)setSync("Synced");return;}state=next;activeSpace=next.spaceId||null;try{if(activeSpace)sessionStorage.setItem("todo-space",activeSpace)}catch{}user=next.user;members=next.members||[];$("#login").classList.add("hidden");$("#app").classList.remove("hidden");$("#loginError").textContent="";finishBoot();setSync("Synced");render()}catch(e){if(state?.guest)return;if(e.status===428){finishBoot();state=null;$("#login").classList.add("hidden");$("#app").classList.add("hidden");window.todoAccount?.setup(true)}else if(e.status===401){finishBoot();state=null;$("#login").classList.remove("hidden");$("#app").classList.add("hidden");window.startVerification?.();window.todoAccount?.offerInvitation()}else{if(bootPending){$("#appBootTitle").textContent="Couldn’t open Todo";$("#appBootStatus").textContent="Check your connection and try again." ;$("#appBootRetry").classList.remove("hidden")}else if(!silent){message(e.message)}setSync("Connection unavailable")}}finally{loading=false}}
-async function switchSpace(sid){if(state?.guest||busy||loading||drag)return false;if(!sid||sid===activeSpace)return true;for(const d of document.querySelectorAll("dialog[open]"))d.close();hideComposer();view="all";inboxTaskId=null;$("#search").value="";$("#personFilter").value="";$("#content").textContent="Loading workspace…";state=null;activeSpace=sid;await load();return !!state}
+function applyState(next){
+  state=next;activeSpace=next.spaceId||null;
+  try{if(activeSpace)sessionStorage.setItem("todo-space",activeSpace)}catch{}
+  user=next.user;members=next.members||[];
+  $("#login").classList.add("hidden");$("#app").classList.remove("hidden");$("#loginError").textContent="";
+  finishBoot();setSync("Synced");render();
+}
+function applyAuthFailure(e){
+  if(e.status!==428&&e.status!==401)return false;
+  finishBoot();state=null;$("#app").classList.add("hidden");
+  if(e.status===428){$("#login").classList.add("hidden");window.todoAccount?.setup(true)}
+  else{$("#login").classList.remove("hidden");window.startVerification?.();window.todoAccount?.offerInvitation()}
+  return true;
+}
+async function load(silent=false){
+  if(state?.guest||busy||loading||drag)return;
+  loading=true;if(!silent)setSync("Syncing");
+  try{
+    let next;
+    try{next=await api("state")}
+    catch(e){
+      if(state?.guest)return;
+      if(activeSpace&&(e.status===403||e.status===404)){
+        next=await api("state","GET",undefined,null);
+      }else throw e;
+    }
+    if(state?.guest)return;
+    if(busy||drag||state&&state.spaceId===next.spaceId&&next.revision<state.revision){if(!busy)setSync("Synced");return}
+    applyState(next);
+  }catch(e){
+    if(state?.guest||applyAuthFailure(e))return;
+    if(bootPending)bootStatus(true);
+    else if(!silent)message(e.message);
+    setSync("Connection unavailable");
+  }finally{loading=false}
+}
+function setWorkspaceLoading(visible){
+  const panel=$("#workspaceLoading");
+  $("#app").classList.toggle("switching-workspace",visible);panel.classList.toggle("hidden",!visible);
+  for(const el of [$("#sidebar"),$("#app main > header"),$("#app .page")])el.inert=visible;
+  if(visible)panel.focus({preventScroll:true});
+}
+async function switchSpace(sid){
+  if(state?.guest||busy||loading||drag)return false;
+  if(!sid||sid===activeSpace)return true;
+  switching=loading=true;
+  for(const d of document.querySelectorAll("dialog[open]"))d.close();
+  $("#sidebar").classList.remove("open");
+  setWorkspaceLoading(true);
+  try{
+    const next=await api("state","GET",undefined,sid);
+    if(next.spaceId!==sid)throw Error("That workspace is unavailable.");
+    hideComposer();view="all";inboxTaskId=null;
+    $("#search").value="";$("#personFilter").value="";$("#searchPanel").classList.add("hidden");
+    message();switching=false;applyState(next);
+    requestAnimationFrame(()=>{if(!switching&&state===next)$("#title").focus({preventScroll:true})});
+    return true;
+  }catch(e){
+    if(!applyAuthFailure(e)&&state){
+      const text=e.status===403||e.status===404?"You don’t have access to that workspace.":"Couldn’t open that workspace. Try again.";
+      message(text);
+      requestAnimationFrame(()=>{if(!switching&&state)$("#title").focus({preventScroll:true})});
+    }
+    return false;
+  }finally{switching=loading=false;setWorkspaceLoading(false)}
+}
 window.todoApp={getState:()=>state,getView:()=>view,refresh:()=>load(),switchSpace,openInbox,openAllTasks,openReminderTask};
 $("#guestOpen").onclick=()=>openGuest(true);
 $("#guestSignIn").onclick=guestSignIn;
@@ -167,7 +237,7 @@ async function change(fn,description,orderIntent=null){
 function currentTasks(){return tasks().filter(t=>view==="all"||view==="upcoming"&&!!t.due&&t.due>today()||view==="today"&&!!t.due&&t.due<=today()||view.startsWith("p:")&&t.project===view.slice(2))}
 function filtered(list){const q=$("#search").value.trim().toLowerCase(),assignee=$("#personFilter").value;return list.filter(t=>(!assignee||t.assignee===assignee)&&(!q||[t.title,t.description,t.labels,projectFor(t)?.name,t.assignee].join(" ").toLowerCase().includes(q)))}
 function row(t){const p=projectFor(t),ck=t.checklist||[],overdue=t.due&&t.due<today()&&!done(t);let meta=[];if(p&&["today","upcoming"].includes(view))meta.push('<span><i class="project-dot" style="background:'+color(p.color)+'"></i>'+esc(p.name)+'</span>');if(t.due)meta.push('<span class="'+(overdue?"late":"")+'">'+esc(t.due===today()?"Today":t.due)+'</span>');if(t.status==="In progress")meta.push('<span>In progress</span>');const kids=childrenOf(t.id);if(kids.length)meta.push('<span>'+kids.filter(done).length+'/'+kids.length+' subtasks</span>');if(ck.length)meta.push('<span>'+ck.filter(x=>x.done).length+'/'+ck.length+' checklist</span>');return '<article data-task-id="'+esc(t.id)+'" class="task '+(done(t)?"completed":"")+'">'+((["all","inbox"].includes(view)||view.startsWith("p:"))?'<button type="button" class="drag-handle" data-drag-task="'+esc(t.id)+'" aria-label="Drag to move '+esc(t.title)+'" title="Drag to reorder; arrow keys to move"><svg width="15" height="20" viewBox="0 0 15 20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="5" r="1.4"/><circle cx="10" cy="5" r="1.4"/><circle cx="5" cy="10" r="1.4"/><circle cx="10" cy="10" r="1.4"/><circle cx="5" cy="15" r="1.4"/><circle cx="10" cy="15" r="1.4"/></svg></button>':"")+'<button class="check '+(done(t)?"checked":"")+(t.priority==="High"?" high":t.priority==="Low"?" low":"")+'" data-toggle="'+esc(t.id)+'" aria-label="'+(done(t)?"Reopen":"Complete")+' task">'+(done(t)?"✓":"")+'</button><div class="task-main"><button type="button" class="task-title" data-toggle="'+esc(t.id)+'" aria-label="'+(done(t)?"Reopen ":"Complete ")+esc(t.title)+'">'+esc(t.title)+'</button>'+(meta.length?'<div class="task-meta">'+meta.join("")+'</div>':"")+'</div>'+(t.assignee||state?.guest?avatar(t.assignee||"Guest"):"")+'<button class="icon-button subtask-add" data-subtask="'+esc(t.id)+'" title="Add subtask" aria-label="Add subtask to '+esc(t.title)+'">+</button><button class="icon-button row-action" data-edit="'+esc(t.id)+'" aria-label="Edit or delete '+esc(t.title)+'" title="Edit or delete">⋯</button></article>'}
-function render(){if(!state)return;$("#app").classList.toggle("notification-view",view==="inbox");$("#reminderFeed").classList.toggle("hidden",view!=="inbox");renderReminderTask();if(view.startsWith("p:")&&!projects().some(p=>"p:"+p.id===view))view="all";const project=projects().find(p=>"p:"+p.id===view),title=project?.name||({today:"Today",inbox:"Inbox",upcoming:"Upcoming",all:"All tasks"}[view]||"All tasks");$("#title").textContent=title;$("#title").classList.toggle("project-title",!!project);if(project)$("#title").style.setProperty("--project-color",color(project.color));else $("#title").style.removeProperty("--project-color");$("#crumb").textContent=title;$("#subtitle").textContent=project?.description||(view==="today"?new Date().toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"}):view==="inbox"?"Task reminders and notifications":view==="upcoming"?"Scheduled tasks":"");$("#editProject").classList.toggle("hidden",!project);$("#allCount").textContent=tasks().filter(t=>!done(t)).length;$("#todayCount").textContent=tasks().filter(t=>!done(t)&&t.due&&t.due<=today()).length;$("#upcomingCount").textContent=tasks().filter(t=>!done(t)&&t.due&&t.due>today()).length;$("#projects").innerHTML=projects().map(p=>'<button data-view="p:'+esc(p.id)+'"><i class="project-circle" style="--project-color:'+color(p.color)+'"></i><span class="project-name project-tint" style="--project-color:'+color(p.color)+'">'+esc(p.name)+'</span><small>'+tasks().filter(t=>t.project===p.id&&!done(t)).length+'</small></button>').join("");$$("[data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===view));if(state.guest){$("#pickedSpaceLabel").textContent="Team";$("#pickedSpaceName").textContent="Guest";$("#teamLabel").textContent="Guest Members"}$("#sidebarRoster").hidden=!!(state.personal&&!state.guest);$("#members").innerHTML=state.personal&&!state.guest?"":members.map(n=>'<li>'+avatar(n)+'<span title="'+esc(n)+'">'+esc(n)+(n===user?' <small>(you)</small>':"")+'</span></li>').join("")+(state.guest&&location.hostname==="todo.overspill.net"?'<li><span class="avatar" aria-hidden="true">SH<img class="avatar-photo" src="/api/guest-avatar" loading="lazy" decoding="async" alt=""></span><span>Shaxpartan <small>(example)</small></span></li>':"");$("#profile").innerHTML=avatarContent(user);$("#profile").title=user;const selected=$("#personFilter").value;$("#personFilter").innerHTML=options(members,selected,"Everyone");const all=currentTasks(),completed=all.filter(done).length,percent=all.length?Math.round(completed/all.length*100):0;$("#progressText").textContent=completed+" of "+all.length+" tasks completed";$("#progressValue").textContent=percent+"%";$("#progressFill").style.width=percent+"%";$(".track").setAttribute("aria-valuenow",String(percent));const list=filtered(all);const section=(name,a,p=null,drop=null)=>'<div class="task-section'+(!a.length&&view==="all"?' empty-drop-group':"")+'"'+(drop!==null?' data-drop-project="'+esc(drop)+'"':"")+' >'+(name?'<h2'+(p?' class="project-section-title" style="--project-color:'+color(p.color)+'"':"")+'>'+(p?'<i class="project-circle" aria-hidden="true"></i>':"")+esc(name)+'</h2>':"")+taskTree(a)+'</div>';let rows;if(view==="upcoming"){const dates=[...new Set(list.map(t=>t.due))].sort();rows=dates.map(d=>section(new Date(d+"T12:00:00").toLocaleDateString(undefined,{weekday:"long",month:"short",day:"numeric"}),list.filter(t=>t.due===d))).join("")}else if(view==="all"){const known=new Set(projects().map(p=>p.id));rows=projects().map(p=>{const items=list.filter(t=>t.project===p.id);return section(p.name,items,p,p.id)}).join("");const unassigned=list.filter(t=>!known.has(t.project));rows+=section("No project",unassigned,null,"")}else rows=section("",list,null,view==="inbox"?"":view.startsWith("p:")?view.slice(2):null);$("#app").classList.toggle("read-only",!writable());$("#content").innerHTML=list.length?rows:'<div class="empty"><span class="empty-mark">✓</span><h2>'+((($("#search").value||$("#personFilter").value))?"No matching tasks":"You’re all caught up")+'</h2><p>'+((($("#search").value||$("#personFilter").value))?"Try another search or assignee.":"Add a task to get started.")+'</p></div>';$$('[data-toggle]').forEach(b=>b.disabled=!writable());window.todoReminders?.render(state);if(!state.guest)window.todoAccount?.onState(state)}
+function render(){if(!state)return;$("#guestSync").hidden=!(state.guest&&view==="all");$("#app").classList.toggle("notification-view",view==="inbox");$("#reminderFeed").classList.toggle("hidden",view!=="inbox");renderReminderTask();if(view.startsWith("p:")&&!projects().some(p=>"p:"+p.id===view))view="all";const project=projects().find(p=>"p:"+p.id===view),title=project?.name||({today:"Today",inbox:"Inbox",upcoming:"Upcoming",all:"All tasks"}[view]||"All tasks");$("#title").textContent=title;$("#title").classList.toggle("project-title",!!project);if(project)$("#title").style.setProperty("--project-color",color(project.color));else $("#title").style.removeProperty("--project-color");$("#crumb").textContent=title;$("#subtitle").textContent=project?.description||(view==="today"?new Date().toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"}):view==="inbox"?"Task reminders and notifications":view==="upcoming"?"Scheduled tasks":"");$("#editProject").classList.toggle("hidden",!project);$("#allCount").textContent=tasks().filter(t=>!done(t)).length;$("#todayCount").textContent=tasks().filter(t=>!done(t)&&t.due&&t.due<=today()).length;$("#upcomingCount").textContent=tasks().filter(t=>!done(t)&&t.due&&t.due>today()).length;$("#projects").innerHTML=projects().map(p=>'<button data-view="p:'+esc(p.id)+'"><i class="project-circle" style="--project-color:'+color(p.color)+'"></i><span class="project-name project-tint" style="--project-color:'+color(p.color)+'">'+esc(p.name)+'</span><small>'+tasks().filter(t=>t.project===p.id&&!done(t)).length+'</small></button>').join("");$$("[data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===view));if(state.guest){$("#pickedSpaceLabel").textContent="Team";$("#pickedSpaceName").textContent="Guest";$("#teamLabel").textContent="Guest Members"}$("#sidebarRoster").hidden=!!(state.personal&&!state.guest);$("#members").innerHTML=state.personal&&!state.guest?"":members.map(n=>'<li>'+avatar(n)+'<span title="'+esc(n)+'">'+esc(n)+(n===user?' <small>(you)</small>':"")+'</span></li>').join("")+(state.guest&&location.hostname==="todo.overspill.net"?'<li><span class="avatar" aria-hidden="true">SH<img class="avatar-photo" src="/api/guest-avatar" loading="lazy" decoding="async" alt=""></span><span>Shaxpartan <small>(example)</small></span></li>':"");$("#profile").innerHTML=avatarContent(user);$("#profile").title=user;const selected=$("#personFilter").value;$("#personFilter").innerHTML=options(members,selected,"Everyone");const all=currentTasks(),completed=all.filter(done).length,percent=all.length?Math.round(completed/all.length*100):0;$("#progressText").textContent=completed+" of "+all.length+" tasks completed";$("#progressValue").textContent=percent+"%";$("#progressFill").style.width=percent+"%";$(".track").setAttribute("aria-valuenow",String(percent));const list=filtered(all);const section=(name,a,p=null,drop=null)=>'<div class="task-section'+(!a.length&&view==="all"?' empty-drop-group':"")+'"'+(drop!==null?' data-drop-project="'+esc(drop)+'"':"")+' >'+(name?'<h2'+(p?' class="project-section-title" style="--project-color:'+color(p.color)+'"':"")+'>'+(p?'<i class="project-circle" aria-hidden="true"></i>':"")+esc(name)+'</h2>':"")+taskTree(a)+'</div>';let rows;if(view==="upcoming"){const dates=[...new Set(list.map(t=>t.due))].sort();rows=dates.map(d=>section(new Date(d+"T12:00:00").toLocaleDateString(undefined,{weekday:"long",month:"short",day:"numeric"}),list.filter(t=>t.due===d))).join("")}else if(view==="all"){const known=new Set(projects().map(p=>p.id));rows=projects().map(p=>{const items=list.filter(t=>t.project===p.id);return section(p.name,items,p,p.id)}).join("");const unassigned=list.filter(t=>!known.has(t.project));rows+=section("No project",unassigned,null,"")}else rows=section("",list,null,view==="inbox"?"":view.startsWith("p:")?view.slice(2):null);$("#app").classList.toggle("read-only",!writable());$("#content").innerHTML=list.length?rows:'<div class="empty"><span class="empty-mark">✓</span><h2>'+((($("#search").value||$("#personFilter").value))?"No matching tasks":"You’re all caught up")+'</h2><p>'+((($("#search").value||$("#personFilter").value))?"Try another search or assignee.":"Add a task to get started.")+'</p></div>';$$('[data-toggle]').forEach(b=>b.disabled=!writable());window.todoReminders?.render(state);if(!state.guest)window.todoAccount?.onState(state)}
 function navigateTaskView(next){
  view=next;window.scrollTo(0,0);hideComposer();$("#searchPanel").classList.add("hidden");
  $("#search").value="";$("#personFilter").value="";$("#sidebar").classList.remove("open");render();
@@ -214,7 +284,7 @@ $("#taskForm").addEventListener("submit",async e=>{e.preventDefault();const f=e.
 $("#deleteTask").onclick=async()=>{const t=tasks().find(x=>x.id===editing);if(!t||!confirm(childrenOf(t.id).length?"Delete this task? Its subtasks will be kept.":"Delete this task?"))return;if(await change(d=>{d.tasks=d.tasks.filter(x=>x.id!==t.id).map(x=>x.parentId===t.id?{...x,parentId:t.parentId||null}:x)},"deleted "+t.title))$("#taskDialog").close()};
 $("#projectForm").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget,a=Object.fromEntries(new FormData(f)),name=a.name.trim(),key=projectEditing||id(),existing=!!projectEditing;if(!name)return;const b=$("#saveProject");b.disabled=true;try{if(await change(d=>{const fields={name,description:a.description,color:color(a.color)};if(existing){const p=d.projects.find(x=>x.id===key);if(!p)throw Error("Project no longer exists");Object.assign(p,fields)}else d.projects.push({id:key,workspace:d.workspaces[0]?.id||"w1",...fields})},(existing?"updated project ":"created project ")+name)){view="p:"+key;$("#projectDialog").close();render()}}finally{b.disabled=false}});
 $("#deleteProject").onclick=async()=>{const p=projects().find(x=>x.id===projectEditing);if(!p||!confirm("Delete this project? Its tasks will stay in All tasks."))return;if(await change(d=>{d.projects=d.projects.filter(x=>x.id!==p.id);d.tasks=d.tasks.map(t=>t.project===p.id?{...t,project:""}:t)},"deleted project "+p.name)){$("#projectDialog").close();view="all";render()}};
-document.addEventListener("keydown",e=>{if(!state||$("dialog[open]")||e.ctrlKey||e.metaKey||e.altKey||["INPUT","TEXTAREA","SELECT"].includes(document.activeElement?.tagName))return;if(e.key==="n"){e.preventDefault();showComposer()}if(e.key==="/"){e.preventDefault();showSearch()}});
+document.addEventListener("keydown",e=>{if(switching||!state||$("dialog[open]")||e.ctrlKey||e.metaKey||e.altKey||["INPUT","TEXTAREA","SELECT"].includes(document.activeElement?.tagName))return;if(e.key==="n"){e.preventDefault();showComposer()}if(e.key==="/"){e.preventDefault();showSearch()}});
 setInterval(()=>{if(state&&!state.guest&&!busy&&!loading&&!drag&&!$("dialog[open]")&&document.visibilityState==="visible")load(true)},10000);if(window.todoRecovery?.pending.invite||!guestActive()||!openGuest())load().finally(()=>{if(!state)window.startVerification?.()});
 
 function syncProjectColors(){const selected=$("#projectForm").elements.color.value.toLowerCase();$$("[data-project-color]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.projectColor===selected)))}

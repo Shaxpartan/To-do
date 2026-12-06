@@ -505,3 +505,30 @@ details[open]>.disclosure-button .when-open{display:inline}
 .reminder-list .welcome-reminder:hover,.reminder-list .welcome-reminder:focus-visible{background:var(--welcome-hover)}
 .reminder-list .welcome-reminder.unread{border-inline-start-color:var(--welcome-accent)}
 .reminder-list .welcome-reminder .reminder-when{color:var(--welcome-ink)}
+
+.guest-sync-cta{color:var(--accent);background:var(--accent-bg);font-size:12px;font-weight:600;line-height:1.4;text-align:left;min-height:40px;max-width:240px;padding:8px 11px;border-radius:7px}
+.guest-sync-cta[hidden]{display:none}
+.guest-sync-cta:hover,.guest-sync-cta:focus-visible{background:var(--hover)}
+@media(max-width:430px){#app.guest-mode .page-heading:has(.guest-sync-cta:not([hidden])){flex-wrap:wrap;gap:7px}.guest-sync-cta{max-width:100%}}
+
+
+/* Startup and explicit workspace switches: no loading UI on background sync. */
+.load-spinner{display:inline-block;flex:none;width:18px;height:18px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:load-turn .75s linear infinite}
+.app-boot .load-spinner{margin-top:4px}
+.workspace-loading{width:min(100%,850px);margin:0 auto;padding:40px 30px 35px}
+.workspace-loading-head{display:flex;align-items:center;gap:10px;margin-bottom:24px}
+.workspace-loading-head h1{font-size:22px}
+.switching-workspace .page{display:none}
+.workspace-skeleton{display:grid;gap:12px}
+.workspace-skeleton :is(.skeleton-heading,.skeleton-meta,i,b){display:block;border-radius:6px;background:var(--hover);animation:skeleton-breathe 1.55s ease-in-out infinite alternate}
+.workspace-skeleton .skeleton-heading{height:20px;width:41%;max-width:185px}
+.workspace-skeleton .skeleton-meta{height:9px;width:31%;max-width:140px;margin-bottom:12px}
+.skeleton-task{display:flex;align-items:center;gap:12px;min-height:44px;border-bottom:1px solid var(--line)}
+.skeleton-task i{width:19px;height:19px;border-radius:50%;flex:none}
+.skeleton-task b{height:11px;width:52%}
+.skeleton-task:nth-child(2n) b{width:66%}
+.skeleton-task:nth-child(3n) b{width:38%}
+@keyframes load-turn{to{transform:rotate(1turn)}}
+@keyframes skeleton-breathe{from{opacity:.64}to{opacity:1}}
+@media(max-width:700px){.workspace-loading{padding:27px 18px 22px}}
+@media(prefers-reduced-motion:reduce){.load-spinner,.workspace-skeleton :is(.skeleton-heading,.skeleton-meta,i,b){animation:none}}
