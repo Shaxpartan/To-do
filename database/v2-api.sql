@@ -67,8 +67,12 @@ begin
    and inv.uses<inv.max_uses and sp.personal_owner is null and sp.archived_at is null;
  return coalesce(result,'{"status":"expired"}'::jsonb);
 end$$;
+-- Creator provenance is recorded on new teams only. Do not infer a legacy creator from current roles.
+alter table todo_v2.spaces add column creator_account_id uuid references todo_v2.accounts(id) on delete restrict;
+alter table todo_v2.spaces add constraint spaces_creator_team_only
+ check(creator_account_id is null or personal_owner is null);
 create function todo_v2.public_space(sid uuid,uid uuid) returns jsonb language sql stable set search_path='' as $$
- select jsonb_build_object('spaceId',s.id,'spaceName',s.name,'teamAvatar',case when s.personal_owner is null then todo_v2.team_avatar(s.name,s.team_avatar) end,'personal',s.personal_owner is not null,'role',m.role,'revision',s.revision,'discoverable',s.discoverable,'presenceEnabled',(s.personal_owner is null and s.presence_enabled),'data',
+ select jsonb_build_object('spaceId',s.id,'spaceName',s.name,'teamAvatar',case when s.personal_owner is null then todo_v2.team_avatar(s.name,s.team_avatar) end,'personal',s.personal_owner is not null,'role',m.role,'canManageAdmin',coalesce(s.personal_owner is null and m.role='owner' and s.creator_account_id=uid,false),'revision',s.revision,'discoverable',s.discoverable,'presenceEnabled',(s.personal_owner is null and s.presence_enabled),'data',
  s.data||jsonb_build_object('avatars',coalesce((select jsonb_object_agg(a.display_name,'/api/avatar?spaceId='||s.id::text||'&accountId='||a.id::text||'&v='||a.avatar_version::text) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and a.avatar is not null),'{}')),
  'members',coalesce((select jsonb_agg(a.display_name order by a.username) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and not a.disabled),'[]'),
  'memberDetails',coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'username',a.display_name,'role',mm.role) order by a.username) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and not a.disabled),'[]'))
@@ -266,7 +270,7 @@ begin
  n:=btrim(p->>'name');
  if n is null or length(n) not between 1 and 80 then return todo_v2.fail('Team name must be 1–80 characters');end if;
  if (select count(*) from todo_v2.memberships m join todo_v2.spaces sp on sp.id=m.space_id where m.account_id=a.id and m.role='owner' and sp.personal_owner is null and sp.archived_at is null)>=10 or (select count(*) from todo_v2.memberships m join todo_v2.spaces sp on sp.id=m.space_id where m.account_id=a.id and sp.archived_at is null)>=51 then return todo_v2.fail('Team limit reached',429);end if;
- insert into todo_v2.spaces(name,discoverable) values(n,coalesce(p->>'discoverable','false')='true') returning id into sid;
+ insert into todo_v2.spaces(name,discoverable,creator_account_id) values(n,coalesce(p->>'discoverable','false')='true',a.id) returning id into sid;
  update todo_v2.spaces set data=todo_v2.empty_space(n,sid) where id=sid;
  insert into todo_v2.memberships values(sid,a.id,'owner');
  return jsonb_build_object('spaceId',sid);
@@ -320,7 +324,7 @@ begin
  begin
  for item in select value from jsonb_array_elements(entries) loop
  if item->>'personal'='true' then sid:=todo_v2.personal(a.id);
- else insert into todo_v2.spaces(name,discoverable) values(left(item->>'name'||' (imported)',80),false) returning id into sid;update todo_v2.spaces set data=todo_v2.empty_space(left(item->>'name'||' (imported)',80),sid) where id=sid;insert into todo_v2.memberships values(sid,a.id,'owner');end if;
+ else insert into todo_v2.spaces(name,discoverable,creator_account_id) values(left(item->>'name'||' (imported)',80),false,a.id) returning id into sid;update todo_v2.spaces set data=todo_v2.empty_space(left(item->>'name'||' (imported)',80),sid) where id=sid;insert into todo_v2.memberships values(sid,a.id,'owner');end if;
  select * into s from todo_v2.spaces where id=sid for update;
  d:=todo_v2.append_backup(s.data,item->'data',sid,a.display_name);
  if d is null then raise exception 'import rejected' using errcode='P0001';end if;
@@ -460,8 +464,13 @@ begin
  end if;
  if op in ('member_role','member_remove','member_ban') then
  select m.account_id,m.role into bid,target_role from todo_v2.memberships m where m.space_id=sid and m.account_id::text=p->>'accountId';
- if bid is null or bid=a.id or target_role='owner'
-    or (op<>'member_role' and v_role='admin' and target_role='admin') then return todo_v2.fail('Cannot modify this member',403);end if;
+ if bid is null or bid=a.id or target_role='owner' then return todo_v2.fail('Cannot modify this member',403);end if;
+ -- Only the original creator while still an owner can change or remove an administrator.
+ -- This also forbids non-creator owners from turning an administrator into an untouchable owner.
+ if target_role='admin' and (op<>'member_role' or p->>'role' is distinct from 'admin')
+    and (v_role<>'owner' or s.creator_account_id is distinct from a.id) then
+  return todo_v2.fail('Only the team creator can change or remove an administrator',403);
+ end if;
  -- Team mutations share the space row lock. Never remove or demote the last enabled manager.
  if target_role='admin' and (op<>'member_role' or coalesce(p->>'role','') not in ('admin','owner')) and not exists(
   select 1 from todo_v2.memberships m join todo_v2.accounts ac on ac.id=m.account_id

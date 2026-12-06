@@ -85,7 +85,9 @@ begin
  r:=todo_v2.dispatch('member_ban',role_args,admin_token,ip);
  if r->>'status' is distinct from '403' then raise exception 'Admin can ban peer: %',r;end if;
  r:=todo_v2.dispatch('member_role',role_args||'{"role":"editor"}',admin_token,ip);
- if r?'error' or (select role from todo_v2.memberships where space_id=team_id and account_id=peer_id)<>'editor' then raise exception 'Admin could not demote peer: %',r;end if;
+ if r->>'status' is distinct from '403' then raise exception 'Admin demoted peer: %',r;end if;
+ r:=todo_v2.dispatch('member_role',role_args||'{"role":"editor"}',owner_token,ip);
+ if r?'error' or (select role from todo_v2.memberships where space_id=team_id and account_id=peer_id)<>'editor' then raise exception 'Creator could not demote peer: %',r;end if;
  r:=todo_v2.dispatch('member_role',role_args||'{"role":"admin"}',admin_token,ip);
  if r?'error' or (select role from todo_v2.memberships where space_id=team_id and account_id=peer_id)<>'admin' then raise exception 'Admin could not promote other member: %',r;end if;
  r:=todo_v2.dispatch('member_role',p||jsonb_build_object('accountId',owner_id,'role','viewer'),admin_token,ip);

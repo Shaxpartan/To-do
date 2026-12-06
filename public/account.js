@@ -106,27 +106,52 @@ function showTeamPanel(name){
 }
 teamPanelButtons.forEach(b=>b.onclick=()=>showTeamPanel(b.dataset.teamPanel));
 function teams(panel="discover"){open("#teamDialog");return showTeamPanel(panel)}
+let invitesRun=0, recentInvite=null;
+const inviteNotice=message=>txt("#copyInviteStatus",message);
+async function copyTeamInvite(row,token){
+ const url=link("invite",token);
+ try{await navigator.clipboard.writeText(url);row.querySelector(".invite-copy-fallback")?.remove();inviteNotice("Link copied.")}
+ catch{
+  let input=row.querySelector(".invite-copy-fallback");
+  if(!input){input=document.createElement("input");input.className="invite-copy-fallback";input.readOnly=true;input.setAttribute("aria-label","Invitation link");row.append(input)}
+  input.value=url;input.focus();input.select();inviteNotice("Copy the selected link.");
+ }
+}
+function renderInviteRows(rows,sid){
+ const root=$("#inviteList");root.replaceChildren();
+ const now=Date.now(),format=new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",year:"numeric"});
+ for(const i of rows){
+  if(i.revoked)continue;
+  const expiry=new Date(i.expires_at),expired=expiry.getTime()<=now,usedUp=i.uses>=i.max_uses,inactive=expired||usedUp;
+  const row=document.createElement("li"),details=document.createElement("div"),top=document.createElement("div"),label=document.createElement("strong"),status=document.createElement("span"),meta=document.createElement("small"),actions=document.createElement("div");
+  row.className="invite-row";details.className="invite-row-details";top.className="invite-row-top";status.className="invite-row-status";actions.className="invite-row-actions";
+  label.textContent=String(i.role||"member").replace(/^./,c=>c.toUpperCase());status.textContent=expired?"Expired":usedUp?"Used up":"Active";status.dataset.active=String(!inactive);
+  const date=Number.isFinite(expiry.getTime())?format.format(expiry):"";
+  meta.textContent=i.uses+"/"+i.max_uses+" used"+(date?" · "+(expired?"Expired ":"Expires ")+date:"");
+  const token=i.token||(recentInvite?.id===i.id?recentInvite.token:null);
+  if(!inactive&&typeof token==="string"&&/^[a-f0-9]{48}$/.test(token))actions.append(button("Copy link",()=>copyTeamInvite(row,token)));
+  if(role()==="owner"||i.role!=="admin")actions.append(button("Revoke",run(TEAM_SETTINGS,async()=>{
+   if(!confirm("Revoke this invitation? Anyone with the link will lose access to it."))return;
+   await api("invite_revoke",{spaceId:sid,inviteId:i.id});
+   if(recentInvite?.id===i.id)recentInvite=null;
+   row.remove();inviteNotice("Invite revoked.");await invites();
+  }),"invite-revoke"));
+  top.append(label,status);details.append(top,meta);row.append(details);if(actions.childElementCount)row.append(actions);root.append(row);
+ }
+}
 async function invites(){
- const sid=space(),root=$("#inviteList");root.replaceChildren();listEmpty(root,"Loading invitations…");
+ const sid=space(),runId=++invitesRun,root=$("#inviteList");root.setAttribute("aria-busy","true");
+ const appendMessage=(message,retry=false)=>{const li=document.createElement("li");li.className="invite-list-message";li.textContent=message;if(retry)li.append(button("Try again",invites));root.append(li)};
+ if(!root.children.length)appendMessage("Loading invitations…");
  try{
-  const r=await api("invite_list",{spaceId:sid},"GET");if(space()!==sid)return;
-  root.replaceChildren();
-  for(const i of r.invites||[]){
-   if(i.revoked)continue;
-   const inactive=new Date(i.expires_at)<=new Date()||i.uses>=i.max_uses,action=[];
-   const manageable=role()==="owner"||i.role!=="admin";
-   if(!inactive&&typeof i.token==="string"&&/^[a-f0-9]{48}$/.test(i.token))action.push(button("Copy link",async()=>{revealInvite(i.id,i.token);await $("#copyInvite").onclick()}));
-   if(manageable)action.push(button("Revoke",run(TEAM_SETTINGS,async()=>{
-    if(!confirm("Revoke this invitation? Anyone with the link will lose access to it."))return;
-    await api("invite_revoke",{spaceId:sid,inviteId:i.id});
-    if($("#inviteLinkBox").dataset.id===i.id){hidden("#inviteLinkBox",true);$("#inviteLink").value="";delete $("#inviteLinkBox").dataset.id}
-    await invites();
-   })));
-   const label=i.role[0].toUpperCase()+i.role.slice(1)+" · "+i.uses+"/"+i.max_uses+" uses";
-   line(root,label+(inactive?" · Expired":" · Expires "+new Date(i.expires_at).toLocaleDateString()),...action);
-  }
-  listEmpty(root,"No invitations yet.");
- }catch{if(space()===sid){root.replaceChildren();line(root,"Could not load invitations.",button("Try again",invites))}}
+  const r=await api("invite_list",{spaceId:sid},"GET");if(space()!==sid||runId!==invitesRun)return;
+  renderInviteRows(r.invites||[],sid);
+  if(!root.children.length)appendMessage("No invitations yet.");
+ }catch{
+  if(space()!==sid||runId!==invitesRun)return;
+  if(recentInvite?.space_id===sid)renderInviteRows([recentInvite],sid);else root.replaceChildren();
+  appendMessage("Could not load the invite list.",true);
+ }finally{if(runId===invitesRun)root.setAttribute("aria-busy","false")}
 }
 async function bans(){
  if(!canManage())return;
@@ -145,7 +170,7 @@ function renderMembers(){
  const root=$("#memberManage"),s=state();
  root.replaceChildren();if(!s||!canManage())return;
  for(const m of s.memberDetails||[]){
-  const editable=m.username!==s.user&&m.role!=="owner",moderatable=editable&&(s.role==="owner"||m.role!=="admin");
+  const editable=m.username!==s.user&&m.role!=="owner"&&(m.role!=="admin"||s.canManageAdmin===true),moderatable=editable;
   const row=document.createElement("div"),identity=document.createElement("div"),profile=document.createElement("span"),label=document.createElement("div"),name=document.createElement("strong"),roleLabel=document.createElement("small");
   row.className="member-row";identity.className="member-identity";profile.className="avatar";
   setPhoto(profile,m.username,s.data.avatars?.[m.username]);name.textContent=m.username+(m.username===s.user?" (you)":"");roleLabel.textContent=m.role[0].toUpperCase()+m.role.slice(1);label.append(name,roleLabel);identity.append(profile,label);
@@ -254,8 +279,8 @@ function teamSettings(){
  const s=state();if(!s||s.personal)return;
  open(TEAM_SETTINGS);txt("#currentTeamName",s.spaceName+" settings");
  const manager=canManage();hidden("#currentTeamControls",!manager);hidden("#teamLeaveSection",manager);
- hidden("#teamDanger",!manager);hidden("#inviteLinkBox",true);$("#inviteLink").value="";
- $("#teamDanger").open=false;$(".team-bans").open=false;txt("#copyInviteStatus","");hidden("#inviteLink",true);
+ hidden("#teamDanger",!manager);$("#inviteList").replaceChildren();recentInvite=null;
+ $("#teamDanger").open=false;$(".team-bans").open=false;inviteNotice("");
  if(manager){
   const f=$("#teamSettingsForm");f.elements.name.value=s.spaceName;f.elements.discoverable.checked=!!s.discoverable;f.elements.presence.checked=!!s.presenceEnabled;
   const invite=$("#inviteForm");invite.reset();invite.elements.role.querySelector('[value="admin"]').disabled=s.role!=="owner";
@@ -275,16 +300,14 @@ $("#teamSettingsForm").onsubmit=run(TEAM_SETTINGS,async e=>{
  }
  err(TEAM_SETTINGS,"Team settings saved.");$(TEAM_SETTINGS+" .dialog-error").classList.add("success-status");
 });
-function revealInvite(id,token){
- $("#inviteLinkBox").dataset.id=id||"";$("#inviteLink").value=link("invite",token);
- hidden("#inviteLink",true);hidden("#inviteLinkBox",false);txt("#copyInviteStatus","");
-}
-$("#inviteForm").onsubmit=run(TEAM_SETTINGS,async e=>{if(!canManage())return;const p=formData(e.currentTarget);p.spaceId=space();const r=await api("invite_create",p);revealInvite(r.inviteId??r.id,r.token);await invites()});
-$("#copyInvite").onclick=async()=>{
- const input=$("#inviteLink");if(!input.value)return;
- try{await navigator.clipboard.writeText(input.value);txt("#copyInviteStatus","Link copied.");hidden("#inviteLink",true)}
- catch{hidden("#inviteLink",false);input.focus();input.select();txt("#copyInviteStatus","Copy the selected link.")}
-};
+$("#inviteForm").onsubmit=run(TEAM_SETTINGS,async e=>{
+ if(!canManage())return;
+ const p=formData(e.currentTarget);p.spaceId=space();inviteNotice("");
+ const r=await api("invite_create",p);
+ if(p.spaceId!==space())return;
+ recentInvite={id:r.inviteId??r.id,token:r.token,expires_at:r.expiresAt,role:p.role,space_id:p.spaceId,uses:0,max_uses:Number(p.maxUses)};
+ inviteNotice("Invite created.");await invites();
+});
 function personalSpace(s){return s?.spaces?.find(x=>x.personal)?.id}
 $("#leaveTeam").onclick=run(TEAM_SETTINGS,async()=>{
  const s=state(),fallback=personalSpace(s);if(!s||s.personal||canManage()||!fallback)return;

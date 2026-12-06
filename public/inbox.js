@@ -97,11 +97,11 @@ function renderList(target,status,markButton,limit){
  for(const i of ordered.slice(0,limit)){
   const row=document.createElement("li"),b=document.createElement("button"),tag=document.createElement("span"),
   title=document.createElement("strong"),detail=document.createElement("span");
-  b.type="button";b.className=seen.has(i.id)?"reminder-row":"reminder-row unread";b.dataset.reminderId=i.id;
+  b.type="button";b.className="reminder-row"+(seen.has(i.id)?"":" unread")+(i.welcome?" welcome-reminder":"");b.dataset.reminderId=i.id;
   tag.className="reminder-when";tag.textContent=i.when;title.textContent=i.task.title||"Untitled task";detail.textContent=i.message;
   b.append(tag,title,detail);b.onclick=()=>{
    mark([i.id]);closePopover(false);render(state);
-   if(i.welcome){if(feed.classList.contains("hidden"))window.todoApp?.openInbox()}
+   if(i.welcome)window.todoApp?.openAllTasks();
    else window.todoApp?.openReminderTask(i.task.id);
   };
   row.append(b);target.append(row);

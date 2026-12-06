@@ -478,3 +478,30 @@ details[open]>.disclosure-button .when-open{display:inline}
 .reminder-task-head h2{font-size:14px;line-height:1.4;margin:0}
 .reminder-task-head p{font-size:12px;margin:0}
 .reminder-task-head button{min-height:34px;min-width:34px;font-size:21px}
+
+/* One list for new and existing invites; copy lives with its link. */
+.workspace-settings .invite-library{display:grid;gap:7px;padding-top:10px;border-top:1px solid var(--border)}
+.invite-library > h3,.invite-library > p{margin:0}
+.invite-library > p{color:var(--muted);min-height:1.4em}
+.invite-library > p:empty{display:none}
+.workspace-settings #inviteList{list-style:none;display:grid;gap:8px;padding:0;margin:0;min-width:0}
+.invite-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;padding:10px 11px;border:1px solid var(--border);border-radius:9px}
+.invite-row-details{min-width:0;display:grid;gap:4px}
+.invite-row-top,.invite-row-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.invite-row-top strong{font-size:13px}
+.invite-row-status,.invite-row-details small{color:var(--muted);font-size:11px}
+.invite-row-status{padding:1px 6px;border-radius:5px;background:var(--hover)}
+.invite-row-actions{justify-content:flex-end}
+.invite-row-actions button,.invite-list-message button{min-height:42px;white-space:nowrap;font-size:12px}
+.invite-row-actions .invite-revoke{color:var(--red)}
+.invite-copy-fallback{grid-column:1/-1;min-width:0;width:100%}
+.invite-list-message{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;font-size:12px;color:var(--muted)}
+@media(max-width:460px){.invite-row{grid-template-columns:minmax(0,1fr)}.invite-row-actions{justify-content:flex-start}.invite-row-actions button{min-height:44px}}
+
+/* Welcome notices use a blue card; due-date accents stay independent. */
+:root{--welcome-bg:#eef6ff;--welcome-hover:#e4f0ff;--welcome-border:#bdd7f3;--welcome-ink:#205994;--welcome-accent:#347ad0}
+:root[data-theme="dark"]{--welcome-bg:#192d42;--welcome-hover:#203a55;--welcome-border:#375776;--welcome-ink:#9dccff;--welcome-accent:#6daeff}
+.reminder-list .welcome-reminder{background:var(--welcome-bg);border-color:var(--welcome-border)}
+.reminder-list .welcome-reminder:hover,.reminder-list .welcome-reminder:focus-visible{background:var(--welcome-hover)}
+.reminder-list .welcome-reminder.unread{border-inline-start-color:var(--welcome-accent)}
+.reminder-list .welcome-reminder .reminder-when{color:var(--welcome-ink)}

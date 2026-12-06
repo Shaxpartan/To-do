@@ -56,7 +56,7 @@ A self-hosted task manager with a private space for personal work and separate s
 | Editor | Add and edit tasks and projects. |
 | Viewer | Read team tasks and projects without changing them. |
 
-Admins can change other members’ roles; only owners can transfer ownership. Editors and viewers can leave a team. Owners and admins cannot leave using **Leave team**. A kick removes membership; a ban also blocks rejoining through discovery and invites until lifted. Deleting a team requires its exact name and removes it from normal app access without immediately erasing its stored data. Platform administration is separate from team ownership and doesn't grant access to other users' private Personal spaces.
+Admins can promote teammates. Only the recorded team creator, while still an owner, can demote, kick, or ban an admin. Other owners keep their existing Owner role. Editors and viewers can leave a team. Owners and admins cannot leave using **Leave team**. A kick removes membership; a ban also blocks rejoining through discovery and invites until lifted. Deleting a team requires its exact name and removes it from normal app access without immediately erasing its stored data. Platform administration is separate from team ownership and doesn't grant access to other users' private Personal spaces.
 
 ## Architecture
 
@@ -77,7 +77,7 @@ grant execute on function public.todo_v2_api(text,jsonb,text,text) to anon;
 
 Keep the internal tables private. If a custom pre-request hook is installed, allow only the Todo POST RPC path with the correct server secret; leave other rules intact.
 
-**Existing instance?** Back up the database and check what has already been applied before making changes. Don't replay the fresh-install schema on an existing database. A compatible v2 database can use the [password minimum](database/v2-password-minimum.sql) and [team moderation](database/v2-team-moderation.sql) migrations if it still needs them. Then apply [username rules](database/v2-username-policy.sql) and [team photos and invites](database/v2-public-invite-team-appearance.sql), in that order. The migrations check the existing function definitions before updating them. A v1 deployment needs a separate account and workspace cutover; see the [enterprise upgrade notes](docs/enterprise-upgrade.md).
+**Existing instance?** Back up the database and check what has already been applied before making changes. Don't replay the fresh-install schema on an existing database. A compatible v2 database can use the [password minimum](database/v2-password-minimum.sql) and [team moderation](database/v2-team-moderation.sql) migrations if it still needs them. Then apply [username rules](database/v2-username-policy.sql) [team photos and invites](database/v2-public-invite-team-appearance.sql), optional [guest avatar cameo](database/v2-guest-avatar.sql), and [team creator permissions](database/v2-team-creator-permissions.sql), in that order. The migrations check the existing function definitions before updating them. A v1 deployment needs a separate account and workspace cutover; see the [enterprise upgrade notes](docs/enterprise-upgrade.md).
 
 ### 2. Configure Cloudflare
 
