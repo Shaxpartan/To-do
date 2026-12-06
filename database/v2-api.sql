@@ -488,6 +488,13 @@ begin
  supplied:=coalesce(nullif(current_setting('request.headers',true),'')::jsonb->>'x-todo-db-secret','');
  select value into expected from todo_v2.config where key='db_secret_sha256';
  if expected is null or todo_v2.sha(supplied) is distinct from expected then return todo_v2.fail('Forbidden',403);end if;
+ if op='guest_avatar' then
+  return coalesce((
+   select jsonb_build_object('avatar',a.avatar)
+   from todo_v2.config c join todo_v2.accounts a on a.id::text=c.value
+   where c.key='guest_avatar_account' and not a.disabled and a.avatar is not null
+  ),todo_v2.fail('Profile picture not found',404));
+ end if;
  return todo_v2.dispatch(op,p,session_token,ip_key);
 end$$;
 revoke all on function public.todo_v2_api(text,jsonb,text,text) from public,anon,authenticated;

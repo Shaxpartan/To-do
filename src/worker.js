@@ -58,6 +58,13 @@ export default {async fetch(request,env){
  if(!["DB_URL","DB_KEY","DB_SECRET","TURNSTILE_SITE_KEY","TURNSTILE_SECRET","API_LIMIT","AUTH_LIMIT"].every(k=>env[k]))return fail("Service configuration incomplete",503);
  const rawIp=request.headers.get("CF-Connecting-IP")||"unknown";const ip=await ipKey(rawIp,env);
  const token=readCookie(request);if(!(await env.API_LIMIT.limit({key:ip})).success)return fail("Too many requests",429);
+ // One opt-in public cameo. No account identifier, membership, or workspace data is accepted or returned.
+ if(path==="/api/guest-avatar"&&method==="GET"){
+  if(url.hostname!=="todo.overspill.net"||url.search)return fail("Not found",404);
+  const result=await rpc("guest_avatar",{},"",ip,env),photo=webpBytes(result?.avatar);
+  if(!photo)return fail("Profile picture unavailable",404);
+  return new Response(photo,{headers:{...security,"Cache-Control":"public, max-age=60, must-revalidate","Content-Type":"image/webp","Cross-Origin-Resource-Policy":"same-origin"}});
+ }
  if(path==="/api/auth-config"&&method==="GET")return json({sitekey:env.TURNSTILE_SITE_KEY});
  if(method!=="GET"&&request.headers.get("Origin")!==url.origin)return fail("Refresh the page and try again.",403);
  let op=path.slice(5),p={};
