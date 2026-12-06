@@ -78,6 +78,11 @@ create function todo_v2.public_space(sid uuid,uid uuid) returns jsonb language s
  'memberDetails',coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'username',a.display_name,'role',mm.role) order by a.username) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and not a.disabled),'[]'))
  from todo_v2.spaces s join todo_v2.memberships m on m.space_id=s.id and m.account_id=uid where s.id=sid and s.archived_at is null
 $$;
+create function todo_v2.username_reserved(value text) returns boolean
+language sql stable set search_path='' as $$
+ select exists(select 1 from todo_v2.config c where c.key='reserved_username:'||
+  regexp_replace(lower(todo_v2.trim_username($1) collate "C"),' +',' ','g'))
+$$;
 create function todo_v2.auth(op text,p jsonb,tok text,ip text) returns jsonb language plpgsql set search_path='' as $$
 declare a todo_v2.accounts%rowtype;n text;pw text;q jsonb;code text;days int;
 begin
@@ -101,7 +106,7 @@ begin
  if tok is null or tok !~ '^[a-f0-9]{64}$' then return todo_v2.fail('Invalid session');end if;
  if op='register' then
  if not todo_v2.rate('register-ip:'||ip,5,3600) or not todo_v2.rate('register-global',60,3600) then return todo_v2.fail('Registration limit reached',429);end if;
- if a.id is not null then return todo_v2.fail('Username unavailable',409);end if;
+ if a.id is not null or todo_v2.username_reserved(n) then return todo_v2.fail('Username unavailable',409);end if;
  if (select count(*) from todo_v2.accounts)>=10000 then return todo_v2.fail('Registration capacity reached',429);end if;
  if not todo_v2.valid_password(pw) then return todo_v2.fail('Password must be 8–128 characters');end if;
  q:=todo_v2.setup_questions(p->'questions');if q is null then return todo_v2.fail('Provide 3–5 different questions and answers');end if;
@@ -165,29 +170,38 @@ create function todo_v2.audit(d jsonb,actor text,msg text,sid uuid) returns json
  select jsonb_set(d,'{activity}',(select coalesce(jsonb_agg(v order by ord),'[]') from jsonb_array_elements(jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'user',actor,'message',left(msg,500),'time',now(),'workspace',sid))||coalesce(d->'activity','[]')) with ordinality x(v,ord) where ord<=300))
 $$;
 -- Remap all IDs and parent/project references when importing; no overwrite or inherited permissions.
-create function todo_v2.append_backup(dst jsonb,src jsonb,sid uuid,actor text) returns jsonb language plpgsql set search_path='' as $$
+create function todo_v2.append_backup_into(dst jsonb,src jsonb,sid uuid,actor text,dest_project text)
+returns jsonb language plpgsql set search_path='' as $$
 declare p jsonb;t jsonb;c jsonb;pm jsonb:='{}';tm jsonb:='{}';ps jsonb:='[]';ts jsonb:='[]';comments jsonb;pid text;tid text;result jsonb;
 begin
  if not todo_v2.valid_data(src) then return null;end if;
+ if dest_project is not null and not exists(
+  select from jsonb_array_elements(dst->'projects') q where q->>'id'=dest_project
+ ) then return null;end if;
+ if dest_project is null then
  for p in select value from jsonb_array_elements(src->'projects') loop
  pid:=gen_random_uuid()::text;pm:=pm||jsonb_build_object(p->>'id',pid);
  ps:=ps||jsonb_build_array(p||jsonb_build_object('id',pid,'workspace',sid::text));
  end loop;
+ end if;
  for t in select value from jsonb_array_elements(src->'tasks') loop tm:=tm||jsonb_build_object(t->>'id',gen_random_uuid()::text);end loop;
  for t in select value from jsonb_array_elements(src->'tasks') loop
  comments:='[]';
  for c in select value from jsonb_array_elements(coalesce(t->'comments','[]')) loop
  comments:=comments||jsonb_build_array(jsonb_build_object('user',actor,'text',left('[Imported] '||coalesce(c->>'text',''),4000),'time',now()));
  end loop;
- ts:=ts||jsonb_build_array(t||jsonb_build_object('id',tm->>(t->>'id'),'project',coalesce(pm->>(t->>'project'),''),'parentId',tm->>(t->>'parentId'),'assignee','','comments',comments,'created',now()));
+ ts:=ts||jsonb_build_array(t||jsonb_build_object('id',tm->>(t->>'id'),'project',coalesce(dest_project,pm->>(t->>'project'),''),'parentId',tm->>(t->>'parentId'),'assignee','','comments',comments,'created',now()));
  end loop;
  result:=dst||jsonb_build_object('projects',dst->'projects'||ps,'tasks',dst->'tasks'||ts);
  if not todo_v2.valid_data(result) then return null;end if;
  return result;
 end$$;
+create function todo_v2.append_backup(dst jsonb,src jsonb,sid uuid,actor text) returns jsonb language sql set search_path='' as $$
+ select todo_v2.append_backup_into(dst,src,sid,actor,null)
+$$;
 create function todo_v2.dispatch(op text,p jsonb,tok text,ip text) returns jsonb language plpgsql set search_path='' as $$
 declare a todo_v2.accounts%rowtype;b todo_v2.accounts%rowtype;s todo_v2.spaces%rowtype;inv todo_v2.invites%rowtype;
- v_role text;target_role text;n text;pw text;q jsonb;code text;sid uuid;bid uuid;result jsonb;d jsonb;source jsonb;item jsonb;entries jsonb;tmp jsonb;member_names text[];
+ v_role text;target_role text;n text;pw text;q jsonb;code text;sid uuid;bid uuid;result jsonb;d jsonb;source jsonb;item jsonb;entries jsonb;tmp jsonb;member_names text[];dest_project text;
  nt int;np int;total_tasks int:=0;total_projects int:=0;total_teams int:=0;use_limit int;days int;new_space boolean;affected int;
 begin
  if ip is null or ip !~ '^[a-f0-9]{64}$' or jsonb_typeof(p) is distinct from 'object' or octet_length(p::text)>2000000 then return todo_v2.fail('Invalid request');end if;
@@ -246,6 +260,7 @@ begin
  if jsonb_typeof(p->'username') is distinct from 'string' or not todo_v2.valid_new_username(todo_v2.trim_username(p->>'username')) then
   return todo_v2.fail('Username must have at least 3 letters and use only letters, numbers, and spaces (15 characters max)');
  end if;
+ if todo_v2.username_reserved(n) then return todo_v2.fail('Username unavailable',409);end if;
  if coalesce(pw,'')<>'' and not todo_v2.valid_password(pw) then return todo_v2.fail('Invalid username or password');end if;
  if (select count(*) from todo_v2.accounts)>=10000 then return todo_v2.fail('Account capacity reached',429);end if;
  code:=encode(extensions.gen_random_bytes(24),'hex');
@@ -307,6 +322,7 @@ begin
  end if;
  -- Account restore deliberately creates private copies; it never restores roles, credentials or invite tokens.
  if op='import' and p->'backup'->>'kind'='account' then
+ if p?'projectId' or p?'revision' then return todo_v2.fail('Restore an account backup separately. It cannot target an existing workspace or project');end if;
  if not todo_v2.rate('import:'||a.id::text,5,3600) then return todo_v2.fail('Import limit reached',429);end if;
  source:=p->'backup';entries:=source->'spaces';
  if source->>'format' is distinct from 'overspill-todo' or source->>'version' is distinct from '2' or jsonb_typeof(entries) is distinct from 'array' then return todo_v2.fail('Invalid backup');end if;
@@ -334,6 +350,10 @@ begin
  return jsonb_build_object('importedTasks',total_tasks,'importedProjects',total_projects,'spaces',todo_v2.account_spaces(a.id));
  end if;
  -- All following operations require a membership. Do not grant platform admins a content bypass.
+ if op='import' and (p?'projectId' or p?'revision')
+    and (jsonb_typeof(p->'spaceId') is distinct from 'string' or coalesce(p->>'spaceId','')='') then
+  return todo_v2.fail('Select a destination workspace');
+ end if;
  if op in ('team_settings','team_delete','member_ban','member_unban','ban_list') and coalesce(p->>'spaceId','')='' then
   return todo_v2.fail('Select a team first');
  end if;
@@ -379,12 +399,27 @@ begin
  select count(*) into np from jsonb_array_elements(d->'projects') x where not exists(select 1 from jsonb_array_elements(s.data->'projects') y where y->>'id'=x->>'id');
  if nt>100 or np>20 then return todo_v2.fail('Too many items in one change; use Import',429);end if;
  else
+ if p?'projectId' then
+  if jsonb_typeof(p->'projectId') is distinct from 'string' or coalesce(p->>'projectId','') collate "C" !~ '^[A-Za-z0-9_-]{1,80}$' then
+   return todo_v2.fail('Select a destination project');
+  end if;
+  if not (p?'revision') then return todo_v2.fail('Refresh the destination before importing',409);end if;
+  dest_project:=p->>'projectId';
+ end if;
+ if p?'revision' and p->>'revision' is distinct from s.revision::text then return todo_v2.fail('Workspace changed. Refresh and retry.',409);end if;
+ if dest_project is not null and not exists(
+  select from jsonb_array_elements(s.data->'projects') as target_project(item) where target_project.item->>'id'=dest_project
+ ) then return todo_v2.fail('Project not found in the destination workspace',404);end if;
  if not todo_v2.rate('import:'||a.id::text,5,3600) then return todo_v2.fail('Import limit reached',429);end if;
  source:=p->'backup';if source->>'format'='overspill-todo' then if source->>'version' is distinct from '2' then return todo_v2.fail('Unsupported backup version');end if;source:=source->'data';end if;
  if not todo_v2.valid_data(source) then return todo_v2.fail('Invalid backup');end if;
  nt:=jsonb_array_length(source->'tasks');np:=jsonb_array_length(source->'projects');
  if nt>500 or np>50 then return todo_v2.fail('Import maximum is 500 tasks and 50 projects',413);end if;
- d:=todo_v2.append_backup(s.data,source,sid,a.display_name);
+ if dest_project is not null then
+  if nt=0 then return todo_v2.fail('No tasks to import into this project');end if;
+  np:=0;
+ end if;
+ d:=todo_v2.append_backup_into(s.data,source,sid,a.display_name,dest_project);
  if d is null then return todo_v2.fail('Import exceeds workspace capacity or is invalid');end if;
  end if;
  if nt>0 and not todo_v2.rate('tasks-new:'||a.id::text,1000,86400,nt) then return todo_v2.fail('Daily task creation limit reached',429);end if;

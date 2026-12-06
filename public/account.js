@@ -342,8 +342,7 @@ function backup(accountOnly=false){
  }
  const initial=accountOnly===true?"account":view.startsWith("p:")&&p.value?"project":s.personal||!teams.length?"personal":"team";
  $("#exportScope input[value="+initial+"]").checked=true;updateExportScope();
- $("#importForm").reset();$("#importForm .secondary").disabled=s.role==="viewer";
- txt("#importDestination",s.role==="viewer"?"You can’t import into a read-only team.":"Destination: "+s.spaceName);
+ resetImport(s);
 }
 $("#accountBackup").onclick=()=>backup(true);
 function updateExportScope(){const selection=exportScope();hidden("#exportTeamLabel",selection!=="team");hidden("#exportProjectLabel",selection!=="project")}
@@ -358,7 +357,102 @@ $("#downloadBackup").onclick=run("#backupDialog",async()=>{
  a.href=u;a.download="todo-"+selection+"-"+new Date().toISOString().slice(0,10)+".json";a.click();
  setTimeout(()=>URL.revokeObjectURL(u),1000);err("#backupDialog","Download started.");$("#backupDialog .dialog-error").classList.add("success-status");
 });
-$("#importForm").onsubmit=run("#backupDialog",async e=>{const form=e.currentTarget,file=form.elements.file.files[0];if(!file||file.size>1800000)throw Error("Choose a JSON backup under 1.8 MB.");let data;try{data=JSON.parse(await file.text())}catch{throw Error("Invalid JSON file")}if(!confirm("Import new copies from this backup? Existing tasks will be kept."))return;await api("import",{spaceId:space(),backup:data});await app().refresh();form.reset();err("#backupDialog","Import complete.");$("#backupDialog .dialog-error").classList.add("success-status")});
+const importForm=$("#importForm"),importScope=$("#importScope"),importSpace=$("#importSpace"),importProject=$("#importProject"),importFile=importForm.elements.file,importButton=$("#importCopies");
+let importTarget=null,importOptions=[],importBackup=null,importRequest=0,importRead=0,importBusy=false;
+const editableSpace=x=>!!x&&["owner","admin","editor"].includes(x.role);
+function importControls(){
+ const account=importBackup?.kind==="account"&&importBackup.format==="overspill-todo";
+ $("#importTarget").hidden=account;
+ importButton.disabled=importBusy||!importBackup||(!account&&(!importTarget||(importScope.value==="project"&&!importProject.value)));
+ importButton.textContent=importBusy?"Importing…":account?"Restore private copies":"Import copies";
+ for(const el of [importFile,importScope,importSpace,importProject,$("#backupDialog [data-close]")])el.disabled=importBusy;
+}
+$("#backupDialog").addEventListener("cancel",e=>{if(importBusy)e.preventDefault()});
+function importDestinationStatus(){
+ if(!importTarget)return;
+ const project=importScope.value==="project",option=importProject.selectedOptions[0];
+ txt("#importDestination",project?(option?.value?"Selected project: "+option.textContent+". All tasks go into this project.":"No editable projects here. Choose another workspace."):
+  "Selected workspace: "+(importTarget.personal?"Personal":importTarget.spaceName)+". Projects and tasks are added as copies.");
+}
+async function chooseImportSpace(sid,selectProject=""){
+ const gen=++importRequest;importTarget=null;importProject.replaceChildren();$("#retryImportTargets").hidden=true;
+ txt("#importDestination",sid?"Checking the destination…":"No editable destination is available.");
+ importControls();if(!sid)return;
+ try{
+  const destination=await api("state",{spaceId:sid},"GET");
+  if(gen!==importRequest)return;
+  if(destination.spaceId!==sid||!editableSpace(destination)||!Number.isSafeInteger(destination.revision))throw Error("You no longer have edit access here.");
+  importTarget=destination;
+  if(importScope.value==="project"){
+   const projects=destination.data?.projects||[];
+   importProject.replaceChildren(new Option(projects.length?"Choose a project":"No projects", ""),...projects.map(x=>new Option(x.name,x.id)));
+   if(projects.some(x=>x.id===selectProject))importProject.value=selectProject;
+  }
+  importDestinationStatus();
+ }catch(e){
+  if(gen===importRequest){txt("#importDestination",e.message||"Couldn’t load the destination.");$("#retryImportTargets").hidden=false}
+ }finally{if(gen===importRequest)importControls()}
+}
+function chosenImportSpace(){
+ return importScope.value==="personal"?importOptions.find(x=>x.personal)?.id:importSpace.value;
+}
+function paintImportScope(){
+ const kind=importScope.value,ex=importSpace.value;
+ const choices=kind==="team"?importOptions.filter(x=>!x.personal):importOptions;
+ importSpace.replaceChildren(...choices.map(x=>new Option(x.personal?"Personal":x.name,x.id)));
+ if(choices.some(x=>x.id===ex))importSpace.value=ex;
+ else if(choices.some(x=>x.id===space())&&kind==="team")importSpace.value=space();
+ $("#importSpaceLabel").hidden=kind==="personal";$("#importSpaceTitle").textContent=kind==="team"?"Team":"Project workspace";
+ $("#importProjectLabel").hidden=kind!=="project";
+ void chooseImportSpace(chosenImportSpace());
+}
+function resetImport(s){
+ importRequest++;importRead++;importForm.reset();importBackup=null;importBusy=false;importTarget=null;txt("#importFileStatus","");
+ importOptions=(s.spaces||[]).filter(editableSpace);importScope.querySelector('[value="personal"]').disabled=!importOptions.some(x=>x.personal);
+ importScope.querySelector('[value="team"]').disabled=!importOptions.some(x=>!x.personal);
+ importScope.value=importOptions.some(x=>x.personal)?"personal":"team";paintImportScope();
+}
+importScope.onchange=paintImportScope;
+importSpace.onchange=()=>void chooseImportSpace(chosenImportSpace());
+importProject.onchange=()=>{importDestinationStatus();importControls()};
+$("#retryImportTargets").onclick=()=>void chooseImportSpace(chosenImportSpace());
+importFile.onchange=async()=>{
+ const gen=++importRead,file=importFile.files[0];importBackup=null;txt("#importFileStatus","");err("#backupDialog");importControls();
+ if(!file)return;
+ if(file.size>1800000){txt("#importFileStatus","Choose a JSON backup smaller than 1.8 MB.");return}
+ try{
+  const data=JSON.parse(await file.text());if(gen!==importRead)return;
+  if(!data||typeof data!=="object"||Array.isArray(data)||(data.format==="overspill-todo"&&String(data.version)!=="2"))throw Error("Not a supported Todo backup.");
+  if(data.kind==="account"&&data.format==="overspill-todo"&&Array.isArray(data.spaces)){
+   importBackup=data;txt("#importFileStatus","Full account backup. This restores Personal and creates separate private copies of its teams.");
+  }else{
+   const payload=data.format==="overspill-todo"?data.data:data;
+   if(!Array.isArray(payload?.tasks)||!Array.isArray(payload?.projects))throw Error("No tasks or projects were found in this Todo backup.");
+   importBackup=data;txt("#importFileStatus",payload.tasks.length+" tasks and "+payload.projects.length+" projects in this file.");
+  }
+ }catch(e){if(gen===importRead)txt("#importFileStatus",e instanceof SyntaxError?"This file isn’t valid JSON.":e.message)}
+ finally{if(gen===importRead)importControls()}
+};
+importForm.onsubmit=async e=>{
+ e.preventDefault();if(importButton.disabled||!importBackup||importBusy)return;
+ const backup=importBackup,target=importTarget,account=backup.kind==="account"&&backup.format==="overspill-todo";
+ const projectId=importScope.value==="project"?importProject.value:undefined;
+ const projectName=importProject.selectedOptions[0]?.textContent||"",label=account?"private workspaces":projectId?projectName+" in "+(target.personal?"Personal":target.spaceName):target.personal?"Personal":target.spaceName;
+ if(!confirm("Import copies into "+label+"? Existing tasks will be kept."))return;
+ importBusy=true;importControls();err("#backupDialog");
+ try{
+  const body=account?{backup}:{backup,spaceId:target.spaceId,revision:target.revision,...(projectId?{projectId}:{})};
+  const r=await api("import",body);
+  if(r?.spaceId===target?.spaceId&&Number.isSafeInteger(r.revision))importTarget=r;
+  importRead++;importFile.value="";importBackup=null;txt("#importFileStatus","");
+  const msg="Imported copies into "+label+".";
+  err("#backupDialog",msg);$("#backupDialog .dialog-error").classList.add("success-status");
+  if(account||target?.spaceId===space())await app().refresh();
+ }catch(e){
+  err("#backupDialog",e.status===409?"The destination changed. Review it and try again.":e.message);
+  if(!account&&[403,404,409].includes(e.status))await chooseImportSpace(target.spaceId,projectId);
+ }finally{importBusy=false;importControls()}
+};
 $("#welcomeTeams").onclick=()=>teams();$("#welcomePersonal").onclick=async()=>{const s=state();$("#welcomeDialog").close();if(s)await app().switchSpace(s.spaces.find(x=>x.personal).id)};
 let handled=false;
 function onState(s){if(!s)return;hidden("#currentTeamSettings",!!s.personal);txt("#pickedSpaceName",s.spaceName);txt("#pickedSpaceLabel",s.personal?"Workspace":"Team");txt("#teamLabel",s.personal?"":s.spaceName+" Members");if(!handled){handled=true;const pending=rec().pending;if(pending.invite){setTimeout(offerInvitation,0)}else{try{if(sessionStorage.getItem("todo-welcome")==="1"){sessionStorage.removeItem("todo-welcome");setTimeout(()=>open("#welcomeDialog"),0)}}catch{}}}presence(s)}
