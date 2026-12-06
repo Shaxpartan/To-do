@@ -467,3 +467,14 @@ details[open]>.disclosure-button .when-open{display:inline}
 @keyframes notification-open{from{opacity:0;transform:translateY(-5px) scale(.985)}to{opacity:1;transform:none}}
 @keyframes notification-bell{0%,100%{transform:rotate(0)}35%{transform:rotate(-11deg)}65%{transform:rotate(6deg)}}
 @keyframes notification-arrival{0%{opacity:.5;transform:scale(.8)}70%{transform:scale(1.09)}100%{opacity:1;transform:scale(1)}}
+
+/* Tap the task to check it off; the overflow button is the edit entry. */
+#app:not(.read-only) .task{cursor:pointer}
+.task .task-title:hover{color:var(--text)}
+.task.completed .task-title:hover{color:var(--muted)}
+#reminderTask{margin-bottom:15px;padding:11px 12px;border:1px solid var(--border);border-radius:10px;background:var(--panel)}
+#reminderTask[hidden]{display:none}
+.reminder-task-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:5px}
+.reminder-task-head h2{font-size:14px;line-height:1.4;margin:0}
+.reminder-task-head p{font-size:12px;margin:0}
+.reminder-task-head button{min-height:34px;min-width:34px;font-size:21px}
