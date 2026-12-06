@@ -163,7 +163,7 @@ body:has(#app aside.open){overflow:hidden}
 #guestOpen{width:100%;min-height:44px;margin:0}
 .guest-meta{display:grid;gap:6px;padding:11px;border:1px solid var(--border);border-radius:10px;background:var(--side);margin-top:12px}
 .guest-meta>div{display:flex;gap:5px;flex-wrap:wrap}.guest-meta button{min-height:38px}
-#app.guest-mode :is(.space-switch,.sidebottom,#profile,#settings,#refresh,#personFilter){display:none!important}
+#app.guest-mode :is(#switchWorkspace,.workspace-tools,.sidefoot,#profile,#settings,#refresh,#personFilter){display:none!important}
 .guest-mode #sync{background:var(--accent)}
 .guest-transfer{border-top:1px solid var(--line);padding-top:8px;display:grid;gap:7px;color:var(--muted);font-size:13px}
 .guest-transfer button{justify-self:start}
@@ -309,7 +309,7 @@ body:has(#app aside.open){overflow:hidden}
 #guestOpen{width:100%;min-height:44px;margin:0}
 .guest-meta{display:grid;gap:6px;padding:11px;border:1px solid var(--border);border-radius:10px;background:var(--side);margin-top:12px}
 .guest-meta>div{display:flex;gap:5px;flex-wrap:wrap}.guest-meta button{min-height:38px}
-#app.guest-mode :is(.space-switch,.sidebottom,#profile,#settings,#refresh,#personFilter){display:none!important}
+#app.guest-mode :is(#switchWorkspace,.workspace-tools,.sidefoot,#profile,#settings,#refresh,#personFilter){display:none!important}
 .guest-mode #sync{background:var(--accent)}
 .guest-transfer{border-top:1px solid var(--line);padding-top:8px;display:grid;gap:7px;color:var(--muted);font-size:13px}
 .guest-transfer button{justify-self:start}
