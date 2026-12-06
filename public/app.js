@@ -1,4 +1,4 @@
-(()=>{"use strict";if(window.__overspillAppInitialized)return;window.__overspillAppInitialized=true;
+(()=>{"use strict";if(window.__overspillAppInitialized||window.todoInviteRedirecting)return;window.__overspillAppInitialized=true;
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));

@@ -412,22 +412,6 @@ details[open]>.disclosure-button .when-open{display:inline}
 
 .guest-identity{display:flex;align-items:center;gap:9px;min-width:0}.guest-identity img{display:block;flex:none;border-radius:50%}.guest-identity strong,.guest-device-note{display:block}.guest-device-note{font-size:13px;color:var(--muted)}
 
-/* Team link landing card: one next step, including before account creation. */
-.invitation-card{width:min(calc(100% - 28px),400px);padding:0;overflow:hidden;text-align:center}
-.invitation-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;border-bottom:1px solid var(--border)}
-.invite-kicker{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:650;color:var(--muted)}
-.invitation-top .icon-button{font-size:22px;min-width:44px;min-height:44px}
-.invitation-body{display:grid;justify-items:center;gap:10px;padding:28px clamp(19px,7vw,34px) 29px}
-.invitation-body h2{font-size:clamp(24px,7vw,30px);line-height:1.12;margin:0;overflow-wrap:anywhere;max-width:100%;letter-spacing:-.035em}
-.invitation-body p{margin:0}
-.invite-photo{position:relative;width:68px;height:68px;display:grid;place-items:center;border:1px solid var(--border);border-radius:18px;background:var(--field);font-size:24px;font-weight:700;overflow:hidden;margin-bottom:5px}
-.invite-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:var(--field)}
-.invitation-body button{min-height:44px;width:100%}
-.invitation-body > button,.invitation-body > #inviteAuthActions{margin-top:10px}
-.invitation-body > #inviteAuthActions{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.invitation-body [hidden]{display:none!important}
-.invitation-body .dialog-error:empty{display:none}
-
 /* Team photo and explicit role changes */
 .workspace-settings .team-photo{display:grid;gap:10px;padding:14px;border:1px solid var(--border);border-radius:10px;min-width:0}
 .workspace-settings .team-photo-intro{display:flex;align-items:center;gap:12px}

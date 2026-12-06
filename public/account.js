@@ -1,4 +1,4 @@
-(()=>{"use strict";
+(()=>{"use strict";if(window.todoInviteRedirecting)return;
 const $=s=>document.querySelector(s),app=()=>window.todoApp,state=()=>app()?.getState(),rec=()=>window.todoRecovery;
 async function api(op,p,method="POST",timeout=25000){if(state()?.guest)throw Error("Sign in to use account and team features.");const url=new URL("/api/"+op,location.origin);if(method==="GET"&&p)for(const [k,v] of Object.entries(p))url.searchParams.set(k,v);const r=await fetch(url,{method,credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:method==="GET"?undefined:JSON.stringify(p||{}),signal:AbortSignal.timeout(timeout)});let out;try{out=await r.json()}catch{throw Error("Service unavailable")}if(!r.ok){const e=Error(out.error||"Request failed");e.status=r.status;throw e}return out}
 const txt=(id,value)=>$(id).textContent=value,hidden=(id,on)=>$(id).classList.toggle("hidden",on);
@@ -6,7 +6,7 @@ function err(id,value=""){const el=$(id+" .dialog-error");if(el){el.classList.re
 function open(id){for(const d of document.querySelectorAll("dialog[open]"))if("#"+d.id!==id)d.close();err(id);if(!$(id).open)$(id).showModal()}
 function run(id,fn){return async e=>{e?.preventDefault();const b=e?.submitter||e?.currentTarget;if(b?.dataset?.pending)return;if(b){b.dataset.pending="1";if(b.tagName==="BUTTON")b.disabled=true}err(id);try{await fn(e)}catch(e){err(id,e.message)}finally{if(b){delete b.dataset.pending;if(b.tagName==="BUTTON")b.disabled=false}}}}
 const formData=f=>Object.fromEntries(new FormData(f)),space=()=>state()?.spaceId,role=()=>state()?.role,canManage=()=>["owner","admin"].includes(role())&&!state()?.personal;
-const link=(key,value,extra={})=>location.origin+"/#"+new URLSearchParams({[key]:value,...extra});
+const link=(key,value,extra={})=>location.origin+(key==="invite"?"/invite/#":"/#")+new URLSearchParams({[key]:value,...extra});
 function button(label,fn,klass="secondary"){const b=document.createElement("button");b.type="button";b.textContent=label;b.className=klass;b.onclick=fn;return b}
 function line(root,text,...buttons){const d=document.createElement("div"),s=document.createElement("span");s.textContent=text;d.append(s,...buttons);root.append(d);return d}
 function listEmpty(root,text){if(!root.children.length){const p=document.createElement("p");p.className="muted small-copy";p.textContent=text;root.append(p)}}
@@ -38,46 +38,24 @@ function paintTheme(){for(const b of themeButtons)b.setAttribute("aria-pressed",
 themeButtons.forEach(b=>b.onclick=()=>{themePicker.value=b.dataset.themeChoice;themePicker.dispatchEvent(new Event("change"));paintTheme()});
 document.addEventListener("DOMContentLoaded",()=>queueMicrotask(paintTheme));
 window.addEventListener("storage",e=>{if(e.key==="overspill-todo-theme")queueMicrotask(paintTheme)});
-let previewToken=null,inviteRun=0;
-const inviteDialog=$("#inviteDialog"), inviteJoin=$("#acceptInvite"), inviteRetry=$("#retryInvite"), inviteAuth=$("#inviteAuthActions");
-function parseInvite(value){let v=value.trim();if(/^[a-f0-9]{48}$/.test(v))return v;try{const u=new URL(v);if(u.origin!==location.origin)throw Error();v=new URLSearchParams(u.hash.slice(1)).get("invite")||"";if(/^[a-f0-9]{48}$/.test(v))return v}catch{}throw Error("Paste a valid invitation link or code.")}
-function inviteView(kind,data={}){
- const names={loading:"Loading invitation…",expired:"Link expired",error:"Couldn’t load this invite",active:data.name};
- const active=kind==="active",photo=$("#invitePhoto");
- txt("#inviteTitle",names[kind]);txt("#inviteEyebrow","Team invitation");
- txt("#inviteInfo",active?new Intl.NumberFormat().format(data.memberCount)+(data.memberCount===1?" member":" members"):kind==="expired"?"This invitation no longer works. Ask a team admin for a new link.":kind==="error"?"Check your connection and try again.":"");
- inviteJoin.hidden=!active;inviteJoin.textContent="Join team";inviteRetry.hidden=kind!=="error";inviteAuth.hidden=true;
- photo.hidden=!active;photo.replaceChildren();
- if(active){photo.textContent=data.name.trim().split(/ +/).slice(0,2).map(s=>s[0]||"").join("").toUpperCase()||"T";
- if(typeof data.avatar==="string"&&(data.avatar==="/overspill-mark.svg"||/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(data.avatar))){const img=document.createElement("img");img.alt="";img.src=data.avatar;img.onerror=()=>img.remove();photo.append(img)}}
+function parseInvite(value){
+ let v=String(value||"").trim();if(/^[a-f0-9]{48}$/.test(v))return v;
+ try{const u=new URL(v);if(u.origin===location.origin){v=new URLSearchParams(u.hash.slice(1)).get("invite")||"";if(/^[a-f0-9]{48}$/.test(v))return v}}catch{}
+ throw Error("Paste a valid invitation link or code.");
 }
-async function previewInvite(token){
- const runId=++inviteRun;previewToken=token;open("#inviteDialog");inviteView("loading");$("#inviteTitle").focus();
- try{
-  const r=await fetch("/api/invite_public_preview",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},signal:AbortSignal.timeout(15000),body:JSON.stringify({token})});
-  if(!r.ok)throw Error("Preview unavailable");const data=await r.json();if(runId!==inviteRun)return;
-  inviteView(data.status==="active"&&typeof data.name==="string"&&Number.isInteger(data.memberCount)?"active":"expired",data);
- }catch{if(runId===inviteRun)inviteView("error")}
+function returnToInvite(token){location.replace(link("invite",token))}
+function offerInvitation(){
+ const token=rec()?.pending.invite;if(!token)return;
+ let mode="";try{mode=sessionStorage.getItem("todo-invite-auth")||""}catch{}
+ if(mode==="signup"){
+  try{sessionStorage.setItem("todo-invite-auth","signin")}catch{}
+  if(!$("#authDialog").open)rec().openAuth("register");
+  return;
+ }
+ if(mode==="signin")return;
+ returnToInvite(token);
 }
-function offerInvitation(force=false){const token=rec().pending.invite;if(token&&(force||!inviteDialog.open))void previewInvite(token)}
-$("#joinTeamForm").onsubmit=run("#teamDialog",async e=>previewInvite(parseInvite(formData(e.currentTarget).invite)));
-inviteRetry.onclick=()=>{if(previewToken)void previewInvite(previewToken)};
-inviteJoin.onclick=run("#inviteDialog",async()=>{
- if(!previewToken)return;
- const s=state();
- if(!s||s.guest){inviteJoin.hidden=true;inviteAuth.hidden=false;$("#inviteSignIn").focus();return}
- const token=previewToken;
- try{
-  inviteJoin.textContent="Joining…";const r=await api("invite_join",{token});rec().clearPending("invite");previewToken=null;inviteDialog.close();await app().switchSpace(r.spaceId);
- }catch(e){if([404,410].includes(e.status)){if(previewToken===token)await previewInvite(token);return}throw e}
- finally{inviteJoin.textContent="Join team"}
-});
-function dismissInvitation(){rec().clearPending("invite");inviteDialog.close()}
-$("#declineInvite").onclick=dismissInvitation;
-inviteDialog.addEventListener("cancel",e=>{e.preventDefault();dismissInvitation()});
-inviteDialog.addEventListener("close",()=>{if(!inviteDialog.open){inviteRun++;previewToken=null}});
-$("#inviteSignIn").onclick=()=>{inviteDialog.close();if(state()?.guest)$("#guestSignIn").click();$("#username").focus()};
-$("#inviteSignUp").onclick=()=>{inviteDialog.close();rec().openAuth("register")};
+$("#joinTeamForm").onsubmit=run("#teamDialog",e=>{location.assign(link("invite",parseInvite(formData(e.currentTarget).invite)))});
 const TEAM_SETTINGS="#teamSettingsDialog";
 const teamPanelButtons=[...document.querySelectorAll("[data-team-panel]")];
 let discoveryRun=0;
@@ -455,7 +433,7 @@ importForm.onsubmit=async e=>{
 };
 $("#welcomeTeams").onclick=()=>teams();$("#welcomePersonal").onclick=async()=>{const s=state();$("#welcomeDialog").close();if(s)await app().switchSpace(s.spaces.find(x=>x.personal).id)};
 let handled=false;
-function onState(s){if(!s)return;hidden("#currentTeamSettings",!!s.personal);txt("#pickedSpaceName",s.spaceName);txt("#pickedSpaceLabel",s.personal?"Workspace":"Team");txt("#teamLabel",s.personal?"":s.spaceName+" Members");if(!handled){handled=true;const pending=rec().pending;if(pending.invite){setTimeout(offerInvitation,0)}else{try{if(sessionStorage.getItem("todo-welcome")==="1"){sessionStorage.removeItem("todo-welcome");setTimeout(()=>open("#welcomeDialog"),0)}}catch{}}}presence(s)}
+function onState(s){if(!s)return;hidden("#currentTeamSettings",!!s.personal);txt("#pickedSpaceName",s.spaceName);txt("#pickedSpaceLabel",s.personal?"Workspace":"Team");txt("#teamLabel",s.personal?"":s.spaceName+" Members");if(!handled){handled=true;const pending=rec().pending;if(pending.invite){setTimeout(()=>returnToInvite(pending.invite),0)}else{try{if(sessionStorage.getItem("todo-welcome")==="1"){sessionStorage.removeItem("todo-welcome");setTimeout(()=>open("#welcomeDialog"),0)}}catch{}}}presence(s)}
 let lastPresence=0,lastSpace="",presenceBusy=false,lastSuccess=0,presenceSignature="";
 function showPresence(s,names){
  const root=$("#presenceIndicator");if(!root)return;

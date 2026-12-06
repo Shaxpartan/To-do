@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f8f7fc">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="You’ve been invited to a team on Overspill Todo.">
+<title>Team invitation · Overspill Todo</title>
+<link rel="icon" href="/overspill-mark.svg" type="image/svg+xml">
+<script src="/theme.js?v=2"></script>
+<link rel="stylesheet" href="/invite/pass.css?v=1">
+<script defer src="/invite/pass.js?v=1"></script>
+</head>
+<body>
+<header class="mast"><a class="brand" href="/" data-exit><img src="/overspill-mark.svg" width="30" height="30" alt=""> Overspill Todo</a><span class="mast-label">Team invitations</span></header>
+<main>
+ <article class="pass" id="teamPass" aria-labelledby="teamName" aria-busy="true" data-state="loading">
+  <div class="pass-art" aria-hidden="true">
+    <svg viewBox="0 0 520 174" preserveAspectRatio="xMidYMid slice" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="white" fill-opacity=".2"/></pattern></defs>
+      <path d="M0 0h520v174H0z" fill="url(#dots)"/>
+      <g stroke="#dbdcff" stroke-opacity=".48">
+        <ellipse cx="405" cy="12" rx="175" ry="60" transform="rotate(-30 405 12)"/>
+        <ellipse cx="405" cy="12" rx="175" ry="60" transform="rotate(-15 405 12)"/>
+        <ellipse cx="405" cy="12" rx="175" ry="60"/>
+        <ellipse cx="405" cy="12" rx="175" ry="60" transform="rotate(15 405 12)"/>
+        <ellipse cx="405" cy="12" rx="175" ry="60" transform="rotate(30 405 12)"/>
+        <ellipse cx="405" cy="12" rx="175" ry="60" transform="rotate(45 405 12)"/>
+        <ellipse cx="405" cy="12" rx="175" ry="60" transform="rotate(60 405 12)"/>
+      </g>
+      <path d="M337 99v22m-11-11h22m126-42v14m-7-7h14" stroke="#fff" stroke-opacity=".76" stroke-linecap="round"/>
+    </svg>
+    <span class="pass-label"><span></span> TEAM INVITATION</span>
+  </div>
+  <div class="pass-content">
+    <div id="teamPhoto" class="team-photo" aria-hidden="true"><img src="/overspill-mark.svg" alt="" width="52" height="52"></div>
+    <p class="eyebrow" id="passCaption">A seat at the table</p>
+    <h1 id="teamName">Checking your invite…</h1>
+    <div class="member-label" id="memberLabel" hidden>
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-15a3 3 0 0 1 0 6m1 3a4 4 0 0 1 3 4v2"/></svg>
+      <span id="teamCount"></span>
+    </div>
+    <p class="description" id="passDetail" role="status">Just a moment.</p>
+  </div>
+  <div class="pass-actions">
+    <button type="button" class="primary" id="joinTeam" hidden>Join team</button>
+    <button type="button" class="primary" id="retryPass" hidden>Try again</button>
+    <div class="auth-options" id="joinOptions" hidden>
+      <button type="button" class="primary" id="signIntoTeam">Sign in</button>
+      <button type="button" class="secondary" id="createForTeam">Create account</button>
+    </div>
+    <p class="pass-error" id="passError" role="status"></p>
+    <a class="exit" href="/" data-exit id="leaveInvite">Back to Todo</a>
+  </div>
+ </article>
+ <noscript><p class="noscript">Enable JavaScript to check this invitation.</p></noscript>
+</main>
+</body>
+</html>

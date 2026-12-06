@@ -1,4 +1,11 @@
 (()=> {
+  // Move legacy invitation URLs before the app or its sign-in form mounts.
+  const oldInvite=location.pathname==="/"&&new URLSearchParams(location.hash.slice(1));
+  if(oldInvite&&oldInvite.has("invite")){
+    window.todoInviteRedirecting=true;
+    location.replace("/invite/#"+new URLSearchParams({invite:oldInvite.get("invite")||""}));
+    return;
+  }
   const key="overspill-todo-theme", media=matchMedia("(prefers-color-scheme: dark)");
   const choices=["light","dark","system"];
   let preference="system";

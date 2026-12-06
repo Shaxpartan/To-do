@@ -1,4 +1,4 @@
-(()=>{"use strict";
+(()=>{"use strict";if(window.todoInviteRedirecting)return;
 const $=s=>document.querySelector(s),f=$("#authForm"),dialog=$("#authDialog");
 const templates=["What is a private phrase you invented as a child?","What is the nickname of a fictional character you created?","What is a memorable word from a book you read privately?","What was a private name for a favorite toy?","What is the name of a fictional place you invented?","What was a memorable phrase from a personal journal?","What is a private nickname for a place you remember?","What was the title of a story you wrote?","What is a made-up word you can remember?","What is the secret name of an imaginary pet?","What is a phrase associated with a private memory?","What is the title of an imaginary song you invented?"];
 const pending={};
@@ -13,7 +13,11 @@ function ingestLink(){
  history.replaceState(null,"",location.pathname+location.search);return hash.has("invite");
 }
 ingestLink();
-window.addEventListener("hashchange",()=>{if(ingestLink())window.todoAccount?.offerInvitation(true)});
+window.addEventListener("hashchange",()=>{
+ const hash=new URLSearchParams(location.hash.slice(1));
+ if(hash.has("invite")){location.replace("/invite/#"+new URLSearchParams({invite:hash.get("invite")||""}));return}
+ ingestLink();
+});
 function clearPending(k){delete pending[k];try{sessionStorage.removeItem("todo-pending-"+k)}catch{}}
 function visibleAnswer(i){
   i.type="text";i.autocomplete="off";i.spellcheck=false;
