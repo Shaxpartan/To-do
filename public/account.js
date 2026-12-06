@@ -2,6 +2,7 @@
 const $=s=>document.querySelector(s),app=()=>window.todoApp,state=()=>app()?.getState(),rec=()=>window.todoRecovery;
 async function api(op,p,method="POST",timeout=25000){if(state()?.guest)throw Error("Sign in to use account and team features.");const url=new URL("/api/"+op,location.origin);if(method==="GET"&&p)for(const [k,v] of Object.entries(p))url.searchParams.set(k,v);const r=await fetch(url,{method,credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:method==="GET"?undefined:JSON.stringify(p||{}),signal:AbortSignal.timeout(timeout)});let out;try{out=await r.json()}catch{throw Error("Service unavailable")}if(!r.ok){const e=Error(out.error||"Request failed");e.status=r.status;throw e}return out}
 const txt=(id,value)=>$(id).textContent=value,hidden=(id,on)=>$(id).classList.toggle("hidden",on);
+const ask=(title,message,confirmLabel,danger=false)=>window.todoConfirm({title,message,confirmLabel,danger});
 function err(id,value=""){const el=$(id+" .dialog-error");if(el){el.classList.remove("success-status");el.textContent=value}}
 function open(id){for(const d of document.querySelectorAll("dialog[open]"))if("#"+d.id!==id)d.close();err(id);if(!$(id).open)$(id).showModal()}
 function run(id,fn){return async e=>{e?.preventDefault();const b=e?.submitter||e?.currentTarget;if(b?.dataset?.pending)return;if(b){b.dataset.pending="1";if(b.tagName==="BUTTON")b.disabled=true}err(id);try{await fn(e)}catch(e){err(id,e.message)}finally{if(b){delete b.dataset.pending;if(b.tagName==="BUTTON")b.disabled=false}}}}
@@ -70,10 +71,14 @@ function paintPublicTeams(other=[]){
  }
  const known=new Set(joined.map(t=>t.id));
  for(const t of other){if(known.has(t.id))continue;
-  line(root,t.name,button("Join",run("#teamDialog",async()=>{
-   if(!confirm("Join "+t.name+"? You can see its tasks, but you can’t edit them."))return;
-   const v=await api("discover_join",{spaceId:t.id});await app().switchSpace(v.spaceId);
+  const joinRole=t.joinRole==="editor"?"editor":"viewer";
+  const item=line(root,t.name,button("Join",run("#teamDialog",async()=>{
+   if(!await ask("Join "+t.name+"?",joinRole==="editor"?"You’ll be able to see and change tasks.":"You’ll be able to look at tasks, but not change them.","Join team"))return;
+   try{
+    const v=await api("discover_join",{spaceId:t.id,expectedRole:joinRole});await app().switchSpace(v.spaceId);
+   }catch(e){if(e.status===409){await discover();throw Error("Who can join has changed. Check the team and try again.")}throw e}
   })));
+  const access=document.createElement("small");access.className="public-joined";access.textContent=joinRole==="editor"?"Can look and edit":"Can look";item.firstElementChild.append(access);
  }
 }
 async function discover(){
@@ -122,7 +127,7 @@ function renderInviteRows(rows,sid){
   const token=i.token||(recentInvite?.id===i.id?recentInvite.token:null);
   if(!inactive&&typeof token==="string"&&/^[a-f0-9]{48}$/.test(token))actions.append(button("Copy link",()=>copyTeamInvite(row,token)));
   if(role()==="owner"||i.role!=="admin")actions.append(button("Revoke",run(TEAM_SETTINGS,async()=>{
-   if(!confirm("Revoke this invitation? Anyone with the link will lose access to it."))return;
+   if(!await ask("Turn off this invite?","People with this link can no longer use it to join.","Turn off link",true))return;
    await api("invite_revoke",{spaceId:sid,inviteId:i.id});
    if(recentInvite?.id===i.id)recentInvite=null;
    row.remove();inviteNotice("Invite revoked.");await invites();
@@ -151,7 +156,7 @@ async function bans(){
   const r=await api("ban_list",{spaceId:sid},"GET");if(space()!==sid)return;
   root.replaceChildren();
   for(const b of r.bans||[])line(root,b.username,...(role()!=="owner"&&b.previousRole==="admin"?[]:[button("Unban",run(TEAM_SETTINGS,async()=>{
-   if(!confirm("Allow "+b.username+" to rejoin this team?"))return;
+   if(!await ask("Let "+b.username+" join again?","This removes their ban. It doesn’t add them back to the team.","Remove ban"))return;
    await api("member_unban",{spaceId:sid,accountId:b.id});await bans();
   }))]));
   listEmpty(root,"No banned members.");
@@ -197,7 +202,7 @@ function renderMembers(){
   const actions=document.createElement("div");actions.className="member-actions";
   if(moderatable)for(const [label,operation,description] of [["Kick","member_remove","They can rejoin with an eligible invite or through discovery."],["Ban","member_ban","They will be removed and cannot rejoin unless unbanned."]]){
    const b=button(label,run(TEAM_SETTINGS,async()=>{
-    if(!confirm(label+" "+m.username+"? "+description))return;
+    if(!await ask(label+" "+m.username+"?",description,label,true))return;
     await api(operation,{spaceId:s.spaceId,accountId:m.id});await app().refresh();renderMembers();
     if(operation==="member_ban"&&$(".team-bans").open)await bans()
    }),label==="Ban"?"danger":"secondary");b.setAttribute("aria-label",label+" "+m.username);actions.append(b);
@@ -256,7 +261,7 @@ async function saveTeamPhoto(value){
  }finally{if(gen===teamPhotoRun&&sid===space()){teamPhotoBusy=false;renderTeamPhoto()}}
 }
 teamPhotoForm.onsubmit=e=>{e.preventDefault();if(teamPhotoDraft)void saveTeamPhoto(teamPhotoDraft)};
-teamPhotoRemove.onclick=()=>{if(teamPhotoSaved&&teamPhotoSaved!=="/overspill-mark.svg"&&confirm("Remove this team photo?"))void saveTeamPhoto(null)};
+teamPhotoRemove.onclick=async()=>{if(teamPhotoSaved&&teamPhotoSaved!=="/overspill-mark.svg"&&await ask("Remove team photo?","It will no longer show on team invites.","Remove photo",true))await saveTeamPhoto(null)};
 const settingsPanelButtons=[...document.querySelectorAll("[data-settings-panel]")];
 function showSettingsPanel(name){
  err(TEAM_SETTINGS);
@@ -273,7 +278,7 @@ function teamSettings(){
  hidden("#teamDanger",!manager);$("#inviteList").replaceChildren();recentInvite=null;
  $("#teamDanger").open=false;$(".team-bans").open=false;inviteNotice("");
  if(manager){
-  const f=$("#teamSettingsForm");f.elements.name.value=s.spaceName;f.elements.discoverable.checked=!!s.discoverable;f.elements.presence.checked=!!s.presenceEnabled;txt("#publicTeamStatus",publicTeamText(!!s.discoverable));
+  const f=$("#teamSettingsForm");f.elements.name.value=s.spaceName;f.elements.discoverable.checked=!!s.discoverable;f.elements.presence.checked=!!s.presenceEnabled;paintPublicSettings(s);
   const invite=$("#inviteForm");invite.reset();invite.elements.role.querySelector('[value="admin"]').disabled=s.role!=="owner";
   const del=$("#deleteTeamForm");del.reset();del.querySelector("button").disabled=true;txt("#deleteTeamName",s.spaceName);
   resetTeamPhoto(s);renderMembers();showSettingsPanel("general");
@@ -284,22 +289,41 @@ $("#manageTeams").onclick=()=>teams();
 $("#currentTeamSettings").onclick=teamSettings;
 $("#createTeamForm").onsubmit=run("#teamDialog",async e=>{const form=e.currentTarget,p=formData(form);p.discoverable=form.elements.discoverable.checked;const r=await api("team_create",p);form.reset();await app().switchSpace(r.spaceId)});
 const publicTeamText=on=>on?"Your team is listed under Public teams.":"Your team is hidden from Public teams.";
-$("#teamSettingsForm").elements.discoverable.onchange=async e=>{
- const control=e.currentTarget,s=state(),sid=s?.spaceId,next=control.checked,previous=!!s?.discoverable;
- if(!canManage()||!sid){control.checked=previous;return}
- control.disabled=true;txt("#publicTeamStatus","Saving…");
+const publicControls=$("#teamSettingsForm").elements,publicRole=value=>value==="editor"?"editor":"viewer";
+function paintPublicSettings(s){
+ publicControls.discoverable.checked=!!s.discoverable;
+ publicControls.publicJoinRole.value=publicRole(s.publicJoinRole);
+ $("#publicJoinSettings").hidden=!s.discoverable;
+ txt("#publicTeamStatus",publicTeamText(!!s.discoverable));
+}
+let publicSettingsBusy=false;
+async function savePublicSettings(changed){
+ if(publicSettingsBusy)return;
+ const s=state(),sid=s?.spaceId,wasPublic=!!s?.discoverable,wasRole=publicRole(s?.publicJoinRole),
+       nextPublic=changed==="visibility"?publicControls.discoverable.checked:wasPublic,
+       nextRole=changed==="role"?publicRole(publicControls.publicJoinRole.value):wasRole;
+ if(!canManage()||!sid){if(s)paintPublicSettings(s);return}
+ publicSettingsBusy=true;
  try{
-  await api("team_settings",{spaceId:sid,discoverable:next});
+  if(nextPublic&&nextRole==="editor"&&(!wasPublic||wasRole!=="editor")){
+   if(!await ask("Let anyone who joins edit?","People who find this team can join and change its tasks. This only affects new people.","Allow editing",true)){paintPublicSettings(s);return}
+  }
+  publicControls.discoverable.disabled=publicControls.publicJoinRole.disabled=true;
+  txt("#publicTeamStatus","Saving…");
+  const r=await api("team_settings",{spaceId:sid,...(changed==="role"?{publicJoinRole:nextRole}:{discoverable:nextPublic})});
   if(space()===sid){
-   const current=state();current.discoverable=next;
-   const memberSpace=current.spaces?.find(t=>t.id===sid);if(memberSpace)memberSpace.discoverable=next;
-   txt("#publicTeamStatus",publicTeamText(next));
+   const current=state();current.discoverable=typeof r.discoverable==="boolean"?r.discoverable:nextPublic;
+   current.publicJoinRole=publicRole(r.publicJoinRole||nextRole);
+   const memberSpace=current.spaces?.find(t=>t.id===sid);if(memberSpace)memberSpace.discoverable=current.discoverable;
+   paintPublicSettings(current);
+   if(changed==="role")txt("#publicTeamStatus",current.publicJoinRole==="editor"?"New people can edit tasks.":"New people can look, but can’t edit tasks.");
    await app().refresh();
   }
- }catch{
-  if(space()===sid){control.checked=previous;txt("#publicTeamStatus","Didn’t save. Try again.")}
- }finally{control.disabled=false}
-};
+ }catch{if(space()===sid){paintPublicSettings(s);txt("#publicTeamStatus","Didn’t save. Try again.")}}
+ finally{publicSettingsBusy=false;publicControls.discoverable.disabled=publicControls.publicJoinRole.disabled=false}
+}
+publicControls.discoverable.onchange=()=>void savePublicSettings("visibility");
+publicControls.publicJoinRole.onchange=()=>void savePublicSettings("role");
 $("#teamSettingsForm").onsubmit=run(TEAM_SETTINGS,async e=>{
  const f=e.currentTarget;if(!canManage())return;
  await api("team_settings",{spaceId:space(),name:f.elements.name.value,presence:f.elements.presence.checked});
@@ -319,7 +343,7 @@ $("#inviteForm").onsubmit=run(TEAM_SETTINGS,async e=>{
 function personalSpace(s){return s?.spaces?.find(x=>x.personal)?.id}
 $("#leaveTeam").onclick=run(TEAM_SETTINGS,async()=>{
  const s=state(),fallback=personalSpace(s);if(!s||s.personal||canManage()||!fallback)return;
- if(!confirm("Leave "+s.spaceName+"?"))return;
+ if(!await ask("Leave "+s.spaceName+"?","This team will disappear from your list.","Leave team",true))return;
  await api("team_leave",{spaceId:s.spaceId});if(!await app().switchSpace(fallback))location.reload();
 });
 $("#deleteTeamForm").oninput=e=>{e.currentTarget.querySelector("button").disabled=e.currentTarget.elements.name.value!==state()?.spaceName};
@@ -334,7 +358,7 @@ $("#deleteTeamForm").onsubmit=run(TEAM_SETTINGS,async e=>{
  }
 });
 async function admins(){open("#adminDialog");await adminList()}
-async function adminList(){const r=await api("admin_list",{},"GET"),root=$("#adminList");root.replaceChildren();for(const a of r.accounts)line(root,a.username+(a.admin?" · admin":a.disabled?" · disabled":a.active?"":" · pending"),...(a.admin?[]:[button(a.disabled?"Enable":"Disable",run("#adminDialog",async()=>{if(confirm((a.disabled?"Enable ":"Disable ")+a.username+"?")){await api("admin_disable",{accountId:a.id,disabled:!a.disabled});await adminList()}}))]))}
+async function adminList(){const r=await api("admin_list",{},"GET"),root=$("#adminList");root.replaceChildren();for(const a of r.accounts)line(root,a.username+(a.admin?" · admin":a.disabled?" · disabled":a.active?"":" · pending"),...(a.admin?[]:[button(a.disabled?"Enable":"Disable",run("#adminDialog",async()=>{if(await ask((a.disabled?"Enable ":"Disable ")+a.username+"?",a.disabled?"They can sign in again.":"They won’t be able to sign in.",a.disabled?"Enable account":"Disable account",!a.disabled)){await api("admin_disable",{accountId:a.id,disabled:!a.disabled});await adminList()}}))]))}
 $("#adminUsers").onclick=run("#adminDialog",admins);
 $("#adminCreateForm").onsubmit=run("#adminDialog",async e=>{const form=e.currentTarget,r=await api("admin_create",formData(form));form.reset();$("#activationLink").value=link("activate",r.activation,{username:r.username});hidden("#activationLinkBox",false);await adminList()});
 $("#copyActivation").onclick=()=>copy("#activationLink");
@@ -446,7 +470,7 @@ importForm.onsubmit=async e=>{
  const backup=importBackup,target=importTarget,account=backup.kind==="account"&&backup.format==="overspill-todo";
  const projectId=importScope.value==="project"?importProject.value:undefined;
  const projectName=importProject.selectedOptions[0]?.textContent||"",label=account?"private workspaces":projectId?projectName+" in "+(target.personal?"Personal":target.spaceName):target.personal?"Personal":target.spaceName;
- if(!confirm("Import copies into "+label+"? Existing tasks will be kept."))return;
+ if(!await ask("Import into "+label+"?","This makes copies. Your existing tasks stay as they are.","Import copies"))return;
  importBusy=true;importControls();err("#backupDialog");
  try{
   const body=account?{backup}:{backup,spaceId:target.spaceId,revision:target.revision,...(projectId?{projectId}:{})};

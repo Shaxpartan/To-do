@@ -385,15 +385,15 @@ details[open]>.disclosure-button .when-open{display:inline}
 .appearance-options button,.workspace-settings .teams-switch button{min-height:44px;border:1px solid var(--border);border-radius:8px;padding:8px 4px;font-weight:600;color:var(--text);background:var(--panel)}
 .appearance-options button[aria-pressed=true],.workspace-settings .teams-switch button[aria-pressed=true]{background:var(--side);border-color:var(--accent);color:var(--accent)}
 .workspace-settings .team-toggles{display:grid;gap:0;border-block:1px solid var(--line)}
-.workspace-settings label.team-switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;min-height:56px;cursor:pointer}
+:is(.workspace-settings,.teams-browser) label.team-switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;min-height:56px;cursor:pointer}
 .team-switch-row+label.team-switch-row{border-top:1px solid var(--line)}
 .team-switch-row span{display:grid;gap:4px;min-width:0}
 .team-switch-row strong{font-size:14px;font-weight:620}
 .team-switch-row small{font-size:12px;font-weight:400;color:var(--muted);line-height:1.4}
-.workspace-settings .team-switch-row input{appearance:none;flex:0 0 36px;width:36px;height:20px;margin:0;border:1px solid var(--border);border-radius:20px;background:var(--hover);display:grid;align-items:center;justify-items:start;padding:2px}
-.workspace-settings .team-switch-row input::after{content:"";width:14px;height:14px;border-radius:50%;background:var(--muted)}
-.workspace-settings .team-switch-row input:checked{background:var(--accent);border-color:var(--accent);justify-items:end}
-.workspace-settings .team-switch-row input:checked::after{background:var(--panel)}
+:is(.workspace-settings,.teams-browser) .team-switch-row input{appearance:none;flex:0 0 36px;width:36px;height:20px;margin:0;border:1px solid var(--border);border-radius:20px;background:var(--hover);display:grid;align-items:center;justify-items:start;padding:2px}
+:is(.workspace-settings,.teams-browser) .team-switch-row input::after{content:"";width:14px;height:14px;border-radius:50%;background:var(--muted)}
+:is(.workspace-settings,.teams-browser) .team-switch-row input:checked{background:var(--accent);border-color:var(--accent);justify-items:end}
+:is(.workspace-settings,.teams-browser) .team-switch-row input:checked::after{background:var(--panel)}
 #memberManage .member-row{display:flex;align-items:center;column-gap:8px;row-gap:8px;padding-block:8px;min-height:52px}
 .member-identity{display:flex;align-items:center;gap:8px;flex:1 1 120px;min-width:0}
 .member-identity>.avatar{width:32px;height:32px;flex:none}
@@ -551,3 +551,17 @@ details[open] > .ban-list-control .ban-hide{display:inline}
 
 .public-joined{display:block;color:var(--muted);font-size:11px;margin-top:3px}
 .workspace-settings .team-toggles .public-team-status{min-height:1.25em;margin:0;padding-inline:2px}
+
+.teams-browser #createTeamForm .team-switch-row{border-block:1px solid var(--line)}
+.workspace-settings .public-join-settings{display:grid;gap:5px;padding:3px 0 8px}
+.workspace-settings .public-join-settings select{min-height:44px}
+.workspace-settings .public-join-settings small{font-weight:400}
+
+/* In-page confirmation, shown above its originating dialog when needed. */
+#todoConfirmDialog{width:min(400px,calc(100% - 24px));max-height:85dvh;overflow:auto}
+#todoConfirmTitle{font-size:17px}
+#todoConfirmMessage{color:var(--muted);line-height:1.55;white-space:pre-line;overflow-wrap:anywhere}
+.todo-confirm-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:18px}
+.todo-confirm-actions button{min-height:42px}
+#todoConfirmAccept.is-danger{background:#b4233c;color:#fff}
+#todoConfirmAccept.is-danger:hover{background:#961c32}

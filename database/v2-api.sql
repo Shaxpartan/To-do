@@ -34,6 +34,7 @@ create function todo_v2.account_spaces(a uuid) returns jsonb language sql stable
 $$;
 -- Team avatar is deliberately public only via a live, unguessable invite token.
 alter table todo_v2.spaces add column team_avatar text;
+alter table todo_v2.spaces add column public_join_role text not null default 'viewer' check(public_join_role in ('viewer','editor'));
 -- Keep a token hash for validation; only managers can retrieve active links from ciphertext.
 alter table todo_v2.invites add column token_ciphertext bytea;
 insert into todo_v2.config(key,value) values ('invite_token_encryption_key',encode(extensions.gen_random_bytes(32),'hex'));
@@ -72,7 +73,7 @@ alter table todo_v2.spaces add column creator_account_id uuid references todo_v2
 alter table todo_v2.spaces add constraint spaces_creator_team_only
  check(creator_account_id is null or personal_owner is null);
 create function todo_v2.public_space(sid uuid,uid uuid) returns jsonb language sql stable set search_path='' as $$
- select jsonb_build_object('spaceId',s.id,'spaceName',s.name,'teamAvatar',case when s.personal_owner is null then todo_v2.team_avatar(s.name,s.team_avatar) end,'personal',s.personal_owner is not null,'role',m.role,'canManageAdmin',coalesce(s.personal_owner is null and m.role='owner' and s.creator_account_id=uid,false),'revision',s.revision,'discoverable',s.discoverable,'presenceEnabled',(s.personal_owner is null and s.presence_enabled),'data',
+ select jsonb_build_object('spaceId',s.id,'spaceName',s.name,'teamAvatar',case when s.personal_owner is null then todo_v2.team_avatar(s.name,s.team_avatar) end,'personal',s.personal_owner is not null,'role',m.role,'canManageAdmin',coalesce(s.personal_owner is null and m.role='owner' and s.creator_account_id=uid,false),'revision',s.revision,'discoverable',s.discoverable,'publicJoinRole',s.public_join_role,'presenceEnabled',(s.personal_owner is null and s.presence_enabled),'data',
  s.data||jsonb_build_object('avatars',coalesce((select jsonb_object_agg(a.display_name,'/api/avatar?spaceId='||s.id::text||'&accountId='||a.id::text||'&v='||a.avatar_version::text) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and a.avatar is not null),'{}')),
  'members',coalesce((select jsonb_agg(a.display_name order by a.username) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and not a.disabled),'[]'),
  'memberDetails',coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'username',a.display_name,'role',mm.role) order by a.username) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and not a.disabled),'[]'))
@@ -277,7 +278,7 @@ begin
  return '{}'::jsonb;
  end if;
  if op='discover' then
- return jsonb_build_object('teams',(select coalesce(jsonb_agg(x),'[]') from (select sp.id,sp.name from todo_v2.spaces sp where sp.personal_owner is null and sp.archived_at is null and sp.discoverable and not exists(select 1 from todo_v2.memberships m where m.space_id=sp.id and m.account_id=a.id) and not exists(select 1 from todo_v2.team_bans ban where ban.space_id=sp.id and ban.account_id=a.id) order by sp.name limit 100) x));
+ return jsonb_build_object('teams',(select coalesce(jsonb_agg(x),'[]') from (select sp.id,sp.name,sp.public_join_role as "joinRole" from todo_v2.spaces sp where sp.personal_owner is null and sp.archived_at is null and sp.discoverable and not exists(select 1 from todo_v2.memberships m where m.space_id=sp.id and m.account_id=a.id) and not exists(select 1 from todo_v2.team_bans ban where ban.space_id=sp.id and ban.account_id=a.id) order by sp.name limit 100) x));
  end if;
  if op='team_create' then
  if not todo_v2.rate('team-create:'||a.id::text,5,86400) then return todo_v2.fail('Team creation limit reached',429);end if;
@@ -294,7 +295,7 @@ begin
  if not todo_v2.rate('join:'||a.id::text,20,3600) then return todo_v2.fail('Too many join requests',429);end if;
  if op='discover_join' then
  select * into s from todo_v2.spaces where id::text=p->>'spaceId' and discoverable and personal_owner is null and archived_at is null for update;
- if s.id is null then return todo_v2.fail('Team not available',404);end if;target_role:='viewer';
+ if s.id is null then return todo_v2.fail('Team not available',404);end if;target_role:=s.public_join_role;
  else
  code:=p->>'token';if code is null or code !~ '^[a-f0-9]{48}$' then return todo_v2.fail('Invalid or expired invitation',404);end if;
  select * into inv from todo_v2.invites where token_hash=todo_v2.sha(code);
@@ -310,6 +311,17 @@ begin
  perform 1 from todo_v2.accounts where id=a.id for update;
  if exists(select 1 from todo_v2.memberships where space_id=s.id and account_id=a.id) then return jsonb_build_object('spaceId',s.id,'alreadyMember',true);end if;
  if (select count(*) from todo_v2.memberships m join todo_v2.spaces sp on sp.id=m.space_id where m.account_id=a.id and sp.archived_at is null)>=51 or (select count(*) from todo_v2.memberships where space_id=s.id)>=100 then return todo_v2.fail('Membership limit reached',429);end if;
+ if op='discover_join' then
+  if p?'expectedRole' then
+   if jsonb_typeof(p->'expectedRole') is distinct from 'string'
+      or p->>'expectedRole' not in ('viewer','editor') then return todo_v2.fail('Choose Viewer or Editor',400);end if;
+   if p->>'expectedRole' is distinct from target_role then
+    return todo_v2.fail('How people join this team changed. Refresh and try again.',409);
+   end if;
+  elsif target_role is distinct from 'viewer' then
+   return todo_v2.fail('How people join this team changed. Refresh and try again.',409);
+  end if;
+ end if;
  insert into todo_v2.memberships values(s.id,a.id,target_role);
  if op='invite_join' then update todo_v2.invites set uses=uses+1 where id=inv.id;end if;
  return jsonb_build_object('spaceId',s.id);
@@ -462,15 +474,18 @@ begin
  end if;
  if p?'discoverable' and coalesce(p->>'discoverable','') not in ('true','false') then return todo_v2.fail('Invalid Discover setting');end if;
  if p?'presence' and coalesce(p->>'presence','') not in ('true','false') then return todo_v2.fail('Invalid presence setting');end if;
+ if p?'publicJoinRole' and (jsonb_typeof(p->'publicJoinRole') is distinct from 'string'
+    or p->>'publicJoinRole' not in ('viewer','editor')) then return todo_v2.fail('Choose Viewer or Editor',400);end if;
  if p?'avatar' and p->'avatar'<>'null'::jsonb and (jsonb_typeof(p->'avatar')<>'string'
   or not todo_v2.valid_team_avatar(p->>'avatar')) then return todo_v2.fail('Use an optimized WebP image');end if;
  update todo_v2.spaces set name=n,discoverable=coalesce((p->>'discoverable')::boolean,discoverable),
   presence_enabled=coalesce((p->>'presence')::boolean,presence_enabled),
+  public_join_role=coalesce(p->>'publicJoinRole',public_join_role),
   team_avatar=case when p?'avatar' then p->>'avatar' else team_avatar end,
   data=case when n is distinct from name then jsonb_set(data,'{workspaces}',jsonb_build_array(jsonb_build_object('id',sid,'name',n))) else data end,
   revision=revision+1 where id=sid returning * into s;
  if p->>'presence'='false' then delete from todo_v2.presence where space_id=sid;end if;
- return jsonb_build_object('teamAvatar',todo_v2.team_avatar(s.name,s.team_avatar));
+ return jsonb_build_object('teamAvatar',todo_v2.team_avatar(s.name,s.team_avatar),'publicJoinRole',s.public_join_role,'discoverable',s.discoverable);
  end if;
  if op='invite_list' then
   return jsonb_build_object('invites',(select coalesce(jsonb_agg(x),'[]') from (
