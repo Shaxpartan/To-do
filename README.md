@@ -1,3 +1,5 @@
+[![Android on Google Play — Coming soon](https://img.shields.io/badge/Android_on_Google_Play-Coming_soon-168556?logo=googleplay&logoColor=white)](https://play.google.com/store/apps/details?id=net.overspill.todo)
+
 <p align="center">
   <img src="docs/images/overspill-todo-light.webp" alt="Overspill Todo workspace preview in light mode" width="100%">
 </p>
