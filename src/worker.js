@@ -40,7 +40,7 @@ function webpBytes(value){
  }return image===1&&w>0&&h>0?b:null}catch{return null}
 }
 const authOps=new Set(["login","register","activate","recover_questions","recover_reset"]);
-const postOps=new Set(["setup","profile","logout","team_create","team_settings","team_leave","invite_create","invite_revoke","invite_preview","invite_join","discover_join","member_role","member_remove","admin_create","admin_disable","export","import",...authOps]);
+const postOps=new Set(["setup","profile","logout","team_create","presence","team_settings","team_leave","invite_create","invite_revoke","invite_preview","invite_join","discover_join","member_role","member_remove","admin_create","admin_disable","export","import",...authOps]);
 const getOps=new Set(["me","state","discover","invite_list","admin_list","avatar"]);
 export default {async fetch(request,env){
  const url=new URL(request.url),path=url.pathname,method=request.method,formLogin=path==="/api/login"&&method==="POST"&&request.headers.get("Content-Type")?.includes("application/x-www-form-urlencoded");
