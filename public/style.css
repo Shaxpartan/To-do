@@ -645,18 +645,24 @@ details[open] > .ban-list-control .ban-hide{display:inline}
   .view-meta #personFilter:hover{background:var(--hover)}
 }
 
-/* Compact, touch-friendly multi-assignee picker, shared by task creation and editing. */
-.assignee-picker{min-width:0;max-width:100%;border:1px solid var(--border);border-radius:6px;padding:0;color:var(--text);font-size:12px;background:var(--field);align-self:start}
-.assignee-picker>summary{cursor:pointer;padding:8px 10px;list-style-position:inside;overflow-wrap:anywhere;line-height:1.4}
-.assignee-summary{font-weight:600}
-.composer-options .assignee-picker>summary{padding:5px 8px;color:var(--muted)}
-.assignee-options{display:grid;gap:2px;max-height:180px;overflow:auto;overscroll-behavior:contain;padding:0 6px 6px}
-.assignee-options>label{display:flex;align-items:center;gap:8px;padding:6px;min-height:32px;font-weight:400;cursor:pointer;overflow-wrap:anywhere;border-radius:4px}
-.assignee-options>label:hover{background:var(--hover)}
-.assignee-options input{margin:0;width:16px;height:16px;flex:none;accent-color:var(--fill)}
-#taskDialog .assignee-picker{margin:0;padding:0;border:1px solid var(--border)}
-#taskDialog .assignee-picker>summary{margin:0;font-size:12px}
-#taskDialog .assignee-options>label{margin:0}
+/* Bounded floating multi-select, independent of form layout. */
+.assignee-picker{min-width:0;max-width:100%;align-self:start;position:relative}
+.assignee-trigger{display:flex;align-items:center;gap:5px;min-width:0;width:100%;max-width:100%;padding:8px 10px;border:1px solid var(--border);background:var(--field);border-radius:6px;font-size:12px;text-align:left}
+.assignee-trigger-label{color:var(--muted);flex:none}.assignee-summary{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.assignee-trigger svg{flex:none;margin-left:auto;color:var(--muted)}
+.assignee-trigger[aria-expanded="true"]{border-color:var(--accent)}
+.composer-options .assignee-picker{flex:0 1 auto;max-width:100%}.composer-options .assignee-trigger{padding:5px 8px;min-height:30px;max-width:220px}
+#taskDialog .assignee-trigger{min-height:39px}
+.assignee-menu{position:fixed;inset:auto;margin:0;z-index:1000;display:flex;flex-direction:column;box-sizing:border-box;padding:8px;overflow:hidden;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 28px #0003;font:inherit;gap:6px}
+.assignee-menu[hidden],.assignee-menu .assignee-option[hidden],.assignee-empty[hidden]{display:none!important}
+.assignee-search-row,.assignee-menu-footer{flex:none}.assignee-search{width:100%;min-width:0;padding:8px 9px;font-size:14px;background:var(--field)}
+.assignee-options{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;gap:2px}
+.assignee-option{display:flex;align-items:center;gap:9px;min-height:37px;padding:6px 8px;flex:none;font-weight:400;font-size:13px;cursor:pointer;border-radius:5px}
+.assignee-option:hover{background:var(--hover)}.assignee-option:has(input:checked){background:var(--accent-bg)}
+.assignee-option input{margin:0;width:16px;height:16px;flex:none;accent-color:var(--fill)}.assignee-option span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.assignee-empty{padding:12px 8px;color:var(--muted);font-size:12px}
+.assignee-menu-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding:6px 2px 0;color:var(--muted);font-size:12px}
+.assignee-done{color:var(--accent);font-weight:600;padding:6px 10px}
 .task-assignees{display:inline-flex;align-items:center;flex:none;max-width:96px;padding-left:4px;margin-top:1px}
 .task-assignees .avatar{box-shadow:0 0 0 1px var(--bg);margin-left:-4px}
 .assignee-more{font-size:10px;color:var(--muted);margin-left:3px;white-space:nowrap}
+@media(max-width:700px){.assignee-trigger{min-height:40px}.composer-options .assignee-trigger{min-height:38px}.assignee-option{min-height:44px}.assignee-search{font-size:16px}.assignee-done{min-height:36px}}
