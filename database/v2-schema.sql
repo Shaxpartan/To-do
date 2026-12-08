@@ -83,22 +83,22 @@ begin
 end$$;
 -- Bound stored text and references. Reject malformed task trees and duplicate IDs.
 create function todo_v2.valid_data(d jsonb) returns boolean language plpgsql set search_path='' as $$
-declare t jsonb;p jsonb;c jsonb;parent jsonb;ids text[]:='{}';pids text[]:='{}';visited text[];depth int;tid text;
+declare t jsonb;p jsonb;c jsonb;parent jsonb;task_index jsonb;pids text[]:='{}';visited text[];depth int;tid text;
 begin
- if jsonb_typeof(d) is distinct from 'object' or octet_length(d::text)>1000000 then return false;end if;
+ if jsonb_typeof(d) is distinct from 'object' or octet_length(d::text)>24000000 then return false;end if;
  if jsonb_typeof(d->'tasks') is distinct from 'array' or jsonb_typeof(d->'projects') is distinct from 'array' or jsonb_typeof(d->'activity') is distinct from 'array' then return false;end if;
- if jsonb_array_length(d->'tasks')>3000 or jsonb_array_length(d->'projects')>200 or jsonb_array_length(d->'activity')>300 then return false;end if;
+ if jsonb_array_length(d->'tasks')>50000 or jsonb_array_length(d->'projects')>1000 or jsonb_array_length(d->'activity')>300 then return false;end if;
  for p in select value from jsonb_array_elements(d->'projects') loop
  if jsonb_typeof(p)<>'object' or coalesce(p->>'id','') !~ '^[A-Za-z0-9_-]{1,80}$' or p->>'id'=any(pids) or coalesce(length(p->>'name'),0) not between 1 and 80 or coalesce(length(p->>'description'),0)>2000 or coalesce(p->>'color','') !~ '^#[0-9A-Fa-f]{6}$' then return false;end if;
  if p- array['id','name','description','color','workspace']<>'{}' then return false;end if;
  pids:=array_append(pids,p->>'id');
  end loop;
  for t in select value from jsonb_array_elements(d->'tasks') loop
- if jsonb_typeof(t)<>'object' or coalesce(t->>'id','') !~ '^[A-Za-z0-9_-]{1,80}$' or t->>'id'=any(ids) or coalesce(length(t->>'title'),0) not between 1 and 160 or coalesce(length(t->>'description'),0)>10000 or coalesce(length(t->>'labels'),0)>500 or coalesce(length(t->>'assignee'),0)>32 or coalesce(t->>'status','') not in ('To do','In progress','Done') or coalesce(t->>'priority','') not in ('Low','Medium','High') or coalesce(t->>'due','') !~ '^([0-9]{4}-[0-9]{2}-[0-9]{2})?$' then return false;end if;
+ if jsonb_typeof(t)<>'object' or coalesce(t->>'id','') !~ '^[A-Za-z0-9_-]{1,80}$' or coalesce(length(t->>'title'),0) not between 1 and 160 or coalesce(length(t->>'description'),0)>10000 or coalesce(length(t->>'labels'),0)>500 or coalesce(length(t->>'assignee'),0)>32 or coalesce(t->>'status','') not in ('To do','In progress','Done') or coalesce(t->>'priority','') not in ('Low','Medium','High') or coalesce(t->>'due','') !~ '^([0-9]{4}-[0-9]{2}-[0-9]{2})?$' then return false;end if;
  if t-array['id','title','parentId','description','project','assignee','assignees','status','priority','due','labels','checklist','comments','created']<>'{}' then return false;end if;
  if t?'assignees' then
   if jsonb_typeof(t->'assignees') is distinct from 'array' then return false;end if;
-  if jsonb_array_length(t->'assignees')>100 then return false;end if;
+  if jsonb_array_length(t->'assignees')>1000 then return false;end if;
   if exists(select 1 from jsonb_array_elements(t->'assignees') x where jsonb_typeof(x) is distinct from 'string' or length(x#>>'{}') not between 1 and 32) then return false;end if;
  end if;
  if coalesce(t->>'project','')<>'' and not(t->>'project'=any(pids)) then return false;end if;
@@ -110,13 +110,14 @@ begin
  for c in select value from jsonb_array_elements(coalesce(t->'comments','[]')) loop
  if jsonb_typeof(c)<>'object' or coalesce(length(c->>'text'),0) not between 1 and 4000 or coalesce(length(c->>'user'),0)>32 or coalesce(length(c->>'time'),0)>80 or c-array['user','text','time']<>'{}' then return false;end if;
  end loop;
- ids:=array_append(ids,t->>'id');
  end loop;
+ select coalesce(jsonb_object_agg(value->>'id',jsonb_build_object('project',value->>'project','parentId',value->>'parentId')),'{}'::jsonb) into task_index from jsonb_array_elements(d->'tasks');
+ if (select count(*) from jsonb_object_keys(task_index))<>jsonb_array_length(d->'tasks') then return false;end if;
  for t in select value from jsonb_array_elements(d->'tasks') where value->>'parentId' is not null loop
  visited:=array[t->>'id'];tid:=t->>'parentId';depth:=0;
  while tid is not null loop
- depth:=depth+1;if depth>12 or tid=any(visited) or not tid=any(ids) then return false;end if;
- select value into parent from jsonb_array_elements(d->'tasks') where value->>'id'=tid;
+ depth:=depth+1;if depth>12 or tid=any(visited) or not task_index?tid then return false;end if;
+ parent:=task_index->tid;
  if coalesce(parent->>'project','')<>coalesce(t->>'project','') then return false;end if;
  visited:=array_append(visited,tid);tid:=parent->>'parentId';
  end loop;end loop;

@@ -105,12 +105,13 @@ Signed-in sessions use HTTPS and host-only, HttpOnly cookies. The server checks 
 
 | Area | Default limits |
 | --- | --- |
-| Teams | 10 owned teams, 50 team memberships per account, 100 members per team |
-| Workspace | 200 projects, 3,000 tasks, 1 MB of workspace JSON |
+| Accounts | 1,000,000 configured registration ceiling (not a hosting capacity guarantee) |
+| Teams | 100 owned teams, 500 total team memberships per account (plus Personal), 1,000 members per team |
+| Workspace | 1,000 projects, 50,000 tasks including subtasks, 24 MB of workspace JSON, depth 12 |
 | Imports and exports | 5 imports and 10 exports per account per hour |
 | Registration | 5 attempts per IP per hour, 60 per hour globally |
 
-Edge, account, and mutation limits also apply. These are operational defaults, not a capacity guarantee. Review access controls, backups, and database usage for your environment.
+Edge, account, and mutation limits also apply. These are application ceilings, not a capacity guarantee. Large workspaces still transfer full JSON on changes; physical storage, request memory, bandwidth, compute and browser resources can impose lower practical limits. Import batches remain limited to 500 tasks / 50 projects and 1.8 MB per file. Review access controls, backups, and database usage for your environment.
 
 ---
 
