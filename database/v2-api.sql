@@ -129,7 +129,7 @@ begin
  end if;
  if tok is null or tok !~ '^[a-f0-9]{64}$' then return todo_v2.fail('Invalid session');end if;
  if op='register' then
- if not todo_v2.rate('register-ip:'||ip,5,3600) or not todo_v2.rate('register-global',60,3600) then return todo_v2.fail('Registration limit reached',429);end if;
+ if not todo_v2.rate('register-ip:'||ip,5,3600) or not todo_v2.rate('register-global',6000,3600) then return todo_v2.fail('Registration limit reached',429);end if;
  if a.id is not null or todo_v2.username_reserved(n) then return todo_v2.fail('Username unavailable',409);end if;
  if (select count(*) from todo_v2.accounts)>=1000000 then return todo_v2.fail('Registration capacity reached',429);end if;
  if not todo_v2.valid_password(pw) then return todo_v2.fail('Password must be 8–128 characters');end if;
@@ -295,7 +295,7 @@ begin
  end if;
  if op='admin_create' then
  if not a.platform_admin then return todo_v2.fail('Forbidden',403);end if;
- if not todo_v2.rate('admin-create:'||a.id::text,20,86400) or not todo_v2.rate('register-global',60,3600) then return todo_v2.fail('Account creation limit reached',429);end if;
+ if not todo_v2.rate('admin-create:'||a.id::text,20,86400) or not todo_v2.rate('register-global',6000,3600) then return todo_v2.fail('Account creation limit reached',429);end if;
  n:=lower(todo_v2.trim_username(p->>'username'));pw:=p->>'password';
  if jsonb_typeof(p->'username') is distinct from 'string' or not todo_v2.valid_new_username(todo_v2.trim_username(p->>'username')) then
   return todo_v2.fail('Username must have at least 3 letters and use only letters, numbers, and spaces (15 characters max)');
