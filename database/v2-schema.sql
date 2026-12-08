@@ -3,6 +3,11 @@
 begin;
 create schema if not exists todo_v2;
 revoke all on schema todo_v2 from public,anon,authenticated;
+create table if not exists todo_v2.username_blocklist (
+ term text primary key check(term collate "C" ~ '^[a-z0-9]{3,15}$')
+);
+alter table todo_v2.username_blocklist enable row level security;
+revoke all on todo_v2.username_blocklist from public,anon,authenticated;
 -- Trim only at the edges, preserving the user's casing and internal spaces.
 create function todo_v2.trim_username(t text) returns text
 language sql immutable strict set search_path='' as $$

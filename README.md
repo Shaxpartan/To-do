@@ -34,7 +34,7 @@ A self-hosted task manager with a private space for personal work and separate s
 
 - **Continue as guest** starts immediately, with no account or recovery questions. First Flight and Weekend Reset come with editable tasks and subtasks, with six of the ten already checked off. Guest tasks and projects stay in that browser; guests can't create or join teams.
 - Create a new account to bring guest tasks and projects into its private **Personal** space. Signing in to an existing account doesn't import guest data. Guest data isn't synced and can be lost if browser storage is cleared.
-- Register with a username and a password of 8–128 characters. New usernames must contain at least three letters; letters, digits, and internal spaces are allowed, up to 15 characters. Set three recovery questions, with room for two optional ones. Copy or download the one-time recovery code as a text file and keep it somewhere private.
+- Register with a username and a password of 8–128 characters. New usernames must contain at least three letters; English (ASCII) letters, digits, and internal spaces are allowed, up to 15 characters. Offensive and reserved usernames are blocked using a multilingual blocklist; task text and comments can use any language. Set three recovery questions, with room for two optional ones. Copy or download the one-time recovery code as a text file and keep it somewhere private.
 - Manage your profile picture, appearance, and password and recovery settings separately from team settings.
 
 ### Teams and backups
@@ -68,7 +68,7 @@ The frontend is plain HTML, CSS, and JavaScript. **Cloudflare Workers** serves a
 
 ### 1. Prepare the database
 
-For a **fresh** Supabase project, enable `pgcrypto` in the `extensions` schema. Run [`v2-schema.sql`](database/v2-schema.sql), followed by [`v2-api.sql`](database/v2-api.sql). Generate a random server secret, for example with `openssl rand -hex 32`, and store its SHA-256 digest in the database:
+For a **fresh** Supabase project, enable `pgcrypto` in the `extensions` schema. Run [`v2-schema.sql`](database/v2-schema.sql), followed by [`v2-api.sql`](database/v2-api.sql). Then apply [`v2-username-blocklist.sql`](database/v2-username-blocklist.sql) to seed the username blocklist. Generate a random server secret, for example with `openssl rand -hex 32`, and store its SHA-256 digest in the database:
 
 ```sql
 insert into todo_v2.config (key, value)
@@ -79,7 +79,7 @@ grant execute on function public.todo_v2_api(text,jsonb,text,text) to anon;
 
 Keep the internal tables private. If a custom pre-request hook is installed, allow only the Todo POST RPC path with the correct server secret; leave other rules intact.
 
-**Existing instance?** Back up the database and check what has already been applied before making changes. Don't replay the fresh-install schema on an existing database. A compatible v2 database can use the [password minimum](database/v2-password-minimum.sql) and [team moderation](database/v2-team-moderation.sql) migrations if it still needs them. Then apply [username rules](database/v2-username-policy.sql), [team photos and invites](database/v2-public-invite-team-appearance.sql), optional [guest avatar cameo](database/v2-guest-avatar.sql), [team creator permissions](database/v2-team-creator-permissions.sql), [username reservations](database/v2-username-reservations.sql), [import destinations](database/v2-project-import.sql), and [public team access](database/v2-public-join-role.sql), in that order. The migrations check the existing function definitions before updating them. A v1 deployment needs a separate account and workspace cutover; see the [enterprise upgrade notes](docs/enterprise-upgrade.md).
+**Existing instance?** Back up the database and check what has already been applied before making changes. Don't replay the fresh-install schema on an existing database. A compatible v2 database can use the [password minimum](database/v2-password-minimum.sql) and [team moderation](database/v2-team-moderation.sql) migrations if it still needs them. Then apply [username rules](database/v2-username-policy.sql), [team photos and invites](database/v2-public-invite-team-appearance.sql), optional [guest avatar cameo](database/v2-guest-avatar.sql), [team creator permissions](database/v2-team-creator-permissions.sql), [username reservations](database/v2-username-reservations.sql), [import destinations](database/v2-project-import.sql), and [public team access](database/v2-public-join-role.sql), in that order. The migrations check the existing function definitions before updating them. Apply [username blocklist](database/v2-username-blocklist.sql) to install the multilingual username restrictions. A v1 deployment needs a separate account and workspace cutover; see the [enterprise upgrade notes](docs/enterprise-upgrade.md).
 
 ### 2. Configure Cloudflare
 

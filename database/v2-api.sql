@@ -104,8 +104,22 @@ begin
 end$$;
 create function todo_v2.username_reserved(value text) returns boolean
 language sql stable set search_path='' as $$
- select exists(select 1 from todo_v2.config c where c.key='reserved_username:'||
-  regexp_replace(lower(todo_v2.trim_username($1) collate "C"),' +',' ','g'))
+ with input as (
+  select regexp_replace(lower(todo_v2.trim_username($1) collate "C"),' +',' ','g') as name
+ ), parts as (
+  select regexp_replace(name,'[^a-z0-9]','','g') as candidate from input
+  union
+  select regexp_replace(part,'[^a-z0-9]','','g') from input cross join lateral regexp_split_to_table(name,' +') part
+ ), variants as (
+  select candidate from parts
+  union select regexp_replace(candidate,'^[0-9]+|[0-9]+$','','g') from parts
+ ), keys as (
+  select candidate as term from variants
+  union select translate(candidate,'01345789','oieastbg') from variants
+  union select translate(candidate,'01345789','oleastbg') from variants
+ )
+ select exists(select 1 from input join todo_v2.config c on c.key='reserved_username:'||input.name)
+  or exists(select 1 from keys join todo_v2.username_blocklist b using(term))
 $$;
 create function todo_v2.auth(op text,p jsonb,tok text,ip text) returns jsonb language plpgsql set search_path='' as $$
 declare a todo_v2.accounts%rowtype;n text;pw text;q jsonb;code text;days int;
