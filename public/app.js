@@ -43,7 +43,9 @@ for(const p of $$(".assignee-picker")){p.querySelector(".assignee-trigger").oncl
 document.addEventListener("change",e=>{if(e.target.matches('input[name="assignees"]'))updateAssigneeSummary(e.target.form)});
 document.addEventListener("pointerdown",e=>{if(openAssignee&&!openAssignee.contains(e.target))closeAssigneeMenu()},true);
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&openAssignee){e.preventDefault();e.stopImmediatePropagation();closeAssigneeMenu(true)}},true);
-document.addEventListener("focusin",e=>{if(openAssignee&&!openAssignee.contains(e.target))closeAssigneeMenu()},true);
+// A click on a member label inside a modal can focus the parent dialog before
+// the checkbox receives its click. Only explicit outside pointer presses, Done
+// and Escape dismiss the menu; transient focus changes must not dismiss it.
 document.addEventListener("scroll",e=>{if(openAssignee&&!openAssignee.querySelector(".assignee-menu").contains(e.target))placeAssigneeMenu()},true);
 window.addEventListener("resize",placeAssigneeMenu);window.visualViewport?.addEventListener("resize",placeAssigneeMenu);window.visualViewport?.addEventListener("scroll",placeAssigneeMenu);
 $("#taskDialog").addEventListener("close",()=>{if(openAssignee?.closest("#taskDialog"))closeAssigneeMenu()});
