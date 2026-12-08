@@ -141,7 +141,7 @@ begin
 end$$;
 -- The client may edit task text and ordering, but may not forge account metadata, old comments or audit history.
 create function todo_v2.sanitize_state(d jsonb,old jsonb,sid uuid,actor text,member_names text[]) returns jsonb language plpgsql set search_path='' as $$
-declare t jsonb;p jsonb;c jsonb;before jsonb;old_comments jsonb;new_comments jsonb;out_tasks jsonb:='[]';out_projects jsonb:='[]';i int;result jsonb;
+declare t jsonb;p jsonb;c jsonb;before jsonb;old_comments jsonb;new_comments jsonb;out_tasks jsonb:='[]';out_projects jsonb:='[]';i int;result jsonb;assigned jsonb;chosen jsonb;
 begin
  if not todo_v2.valid_data(d) then return null;end if;
  for p in select value from jsonb_array_elements(d->'projects') loop
@@ -150,8 +150,19 @@ begin
  end loop;
  for t in select value from jsonb_array_elements(d->'tasks') loop
  if jsonb_typeof(t->'id')<>'string' or jsonb_typeof(t->'title')<>'string' then return null;end if;
- if coalesce(t->>'assignee','')<>'' and not(t->>'assignee'=any(member_names)) then t:=t||'{"assignee":""}'::jsonb;end if;
  select value into before from jsonb_array_elements(old->'tasks') where value->>'id'=t->>'id';
+ -- Preserve all assignees when a cached single-assignee client edits another field.
+ if t?'assignees' and not coalesce(before?'assignees' and t->'assignees'=before->'assignees' and coalesce(t->>'assignee','')<>coalesce(before->>'assignee',''),false) then
+  chosen:=t->'assignees';
+ elsif before?'assignees' and coalesce(t->>'assignee','')=coalesce(before->>'assignee','') then
+  chosen:=before->'assignees';
+ else
+  chosen:=case when coalesce(t->>'assignee','')='' then '[]'::jsonb else jsonb_build_array(t->>'assignee') end;
+ end if;
+ select coalesce(jsonb_agg(name order by first_pos),'[]'::jsonb) into assigned
+ from (select name,min(pos) as first_pos from jsonb_array_elements_text(chosen) with ordinality x(name,pos) where name=any(member_names) group by name) names;
+ if t?'assignees' or before?'assignees' then t:=t||jsonb_build_object('assignees',assigned);end if;
+ t:=t||jsonb_build_object('assignee',coalesce(assigned->>0,''));
  old_comments:=coalesce(before->'comments','[]');new_comments:=coalesce(t->'comments','[]');
  if jsonb_array_length(new_comments)<jsonb_array_length(old_comments) then return null;end if;
  for i in 0..jsonb_array_length(old_comments)-1 loop
@@ -191,7 +202,7 @@ begin
  for c in select value from jsonb_array_elements(coalesce(t->'comments','[]')) loop
  comments:=comments||jsonb_build_array(jsonb_build_object('user',actor,'text',left('[Imported] '||coalesce(c->>'text',''),4000),'time',now()));
  end loop;
- ts:=ts||jsonb_build_array(t||jsonb_build_object('id',tm->>(t->>'id'),'project',coalesce(dest_project,pm->>(t->>'project'),''),'parentId',tm->>(t->>'parentId'),'assignee','','comments',comments,'created',now()));
+ ts:=ts||jsonb_build_array((t-'assignees')||jsonb_build_object('id',tm->>(t->>'id'),'project',coalesce(dest_project,pm->>(t->>'project'),''),'parentId',tm->>(t->>'parentId'),'assignee','','comments',comments,'created',now()));
  end loop;
  result:=dst||jsonb_build_object('projects',dst->'projects'||ps,'tasks',dst->'tasks'||ts);
  if not todo_v2.valid_data(result) then return null;end if;

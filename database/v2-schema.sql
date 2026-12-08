@@ -95,7 +95,12 @@ begin
  end loop;
  for t in select value from jsonb_array_elements(d->'tasks') loop
  if jsonb_typeof(t)<>'object' or coalesce(t->>'id','') !~ '^[A-Za-z0-9_-]{1,80}$' or t->>'id'=any(ids) or coalesce(length(t->>'title'),0) not between 1 and 160 or coalesce(length(t->>'description'),0)>10000 or coalesce(length(t->>'labels'),0)>500 or coalesce(length(t->>'assignee'),0)>32 or coalesce(t->>'status','') not in ('To do','In progress','Done') or coalesce(t->>'priority','') not in ('Low','Medium','High') or coalesce(t->>'due','') !~ '^([0-9]{4}-[0-9]{2}-[0-9]{2})?$' then return false;end if;
- if t-array['id','title','parentId','description','project','assignee','status','priority','due','labels','checklist','comments','created']<>'{}' then return false;end if;
+ if t-array['id','title','parentId','description','project','assignee','assignees','status','priority','due','labels','checklist','comments','created']<>'{}' then return false;end if;
+ if t?'assignees' then
+  if jsonb_typeof(t->'assignees') is distinct from 'array' then return false;end if;
+  if jsonb_array_length(t->'assignees')>100 then return false;end if;
+  if exists(select 1 from jsonb_array_elements(t->'assignees') x where jsonb_typeof(x) is distinct from 'string' or length(x#>>'{}') not between 1 and 32) then return false;end if;
+ end if;
  if coalesce(t->>'project','')<>'' and not(t->>'project'=any(pids)) then return false;end if;
  if coalesce(jsonb_typeof(t->'checklist'),'array')<>'array' or coalesce(jsonb_typeof(t->'comments'),'array')<>'array' then return false;end if;
  if coalesce(jsonb_array_length(t->'checklist'),0)>100 or coalesce(jsonb_array_length(t->'comments'),0)>200 then return false;end if;

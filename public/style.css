@@ -644,3 +644,19 @@ details[open] > .ban-list-control .ban-hide{display:inline}
   }
   .view-meta #personFilter:hover{background:var(--hover)}
 }
+
+/* Compact, touch-friendly multi-assignee picker, shared by task creation and editing. */
+.assignee-picker{min-width:0;max-width:100%;border:1px solid var(--border);border-radius:6px;padding:0;color:var(--text);font-size:12px;background:var(--field);align-self:start}
+.assignee-picker>summary{cursor:pointer;padding:8px 10px;list-style-position:inside;overflow-wrap:anywhere;line-height:1.4}
+.assignee-summary{font-weight:600}
+.composer-options .assignee-picker>summary{padding:5px 8px;color:var(--muted)}
+.assignee-options{display:grid;gap:2px;max-height:180px;overflow:auto;overscroll-behavior:contain;padding:0 6px 6px}
+.assignee-options>label{display:flex;align-items:center;gap:8px;padding:6px;min-height:32px;font-weight:400;cursor:pointer;overflow-wrap:anywhere;border-radius:4px}
+.assignee-options>label:hover{background:var(--hover)}
+.assignee-options input{margin:0;width:16px;height:16px;flex:none;accent-color:var(--fill)}
+#taskDialog .assignee-picker{margin:0;padding:0;border:1px solid var(--border)}
+#taskDialog .assignee-picker>summary{margin:0;font-size:12px}
+#taskDialog .assignee-options>label{margin:0}
+.task-assignees{display:inline-flex;align-items:center;flex:none;max-width:96px;padding-left:4px;margin-top:1px}
+.task-assignees .avatar{box-shadow:0 0 0 1px var(--bg);margin-left:-4px}
+.assignee-more{font-size:10px;color:var(--muted);margin-left:3px;white-space:nowrap}
