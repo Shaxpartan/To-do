@@ -69,7 +69,7 @@ export default {async fetch(request,env){
  if(method!=="GET"&&request.headers.get("Origin")!==url.origin)return fail("Refresh the page and try again.",403);
  let op=path.slice(5),p={};
  if(op==="state"&&method==="PUT")op="state_put";
- if(method==="GET"&&getOps.has(op)){for(const key of ["spaceId","accountId","after","v"])if(url.searchParams.has(key))p[key]=url.searchParams.get(key)}
+ if(method==="GET"&&getOps.has(op)){for(const key of ["spaceId","accountId","after","v","knownVersion"])if(url.searchParams.has(key))p[key]=url.searchParams.get(key)}
  else if((method==="POST"&&postOps.has(op))||(method==="PUT"&&op==="state_put")){
  const type=request.headers.get("Content-Type")||"";const limit=op==="import"?1900000:op==="state_put"?1500000:(op==="profile"||op==="team_settings")?100000:16000;
  const raw=await readBody(request,limit);

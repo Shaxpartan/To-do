@@ -72,13 +72,36 @@ end$$;
 alter table todo_v2.spaces add column creator_account_id uuid references todo_v2.accounts(id) on delete restrict;
 alter table todo_v2.spaces add constraint spaces_creator_team_only
  check(creator_account_id is null or personal_owner is null);
-create function todo_v2.public_space(sid uuid,uid uuid) returns jsonb language sql stable set search_path='' as $$
- select jsonb_build_object('spaceId',s.id,'spaceName',s.name,'teamAvatar',case when s.personal_owner is null then todo_v2.team_avatar(s.name,s.team_avatar) end,'personal',s.personal_owner is not null,'role',m.role,'canManageAdmin',coalesce(s.personal_owner is null and m.role='owner' and s.creator_account_id=uid,false),'revision',s.revision,'discoverable',s.discoverable,'publicJoinRole',s.public_join_role,'presenceEnabled',(s.personal_owner is null and s.presence_enabled),'data',
- s.data||jsonb_build_object('avatars',coalesce((select jsonb_object_agg(a.display_name,'/api/avatar?spaceId='||s.id::text||'&accountId='||a.id::text||'&v='||a.avatar_version::text) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and a.avatar is not null),'{}')),
+create function todo_v2.space_sync_metadata(sid uuid,uid uuid) returns jsonb language sql stable set search_path='' as $$
+ select jsonb_build_object('spaceId',s.id,'spaceName',s.name,'teamAvatar',case when s.personal_owner is null then todo_v2.team_avatar(s.name,s.team_avatar) end,'personal',s.personal_owner is not null,'role',m.role,'canManageAdmin',coalesce(s.personal_owner is null and m.role='owner' and s.creator_account_id=uid,false),'revision',s.revision,'discoverable',s.discoverable,'publicJoinRole',s.public_join_role,'presenceEnabled',(s.personal_owner is null and s.presence_enabled),'avatars',coalesce((select jsonb_object_agg(a.display_name,'/api/avatar?spaceId='||s.id::text||'&accountId='||a.id::text||'&v='||a.avatar_version::text) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and a.avatar is not null),'{}'),
  'members',coalesce((select jsonb_agg(a.display_name order by a.username) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and not a.disabled),'[]'),
  'memberDetails',coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'username',a.display_name,'role',mm.role) order by a.username) from todo_v2.memberships mm join todo_v2.accounts a on a.id=mm.account_id where mm.space_id=s.id and not a.disabled),'[]'))
  from todo_v2.spaces s join todo_v2.memberships m on m.space_id=s.id and m.account_id=uid where s.id=sid and s.archived_at is null
 $$;
+create function todo_v2.public_space(sid uuid,uid uuid) returns jsonb language sql stable set search_path='' as $$
+ select (m.meta-'avatars')||jsonb_build_object('data',s.data||jsonb_build_object('avatars',m.meta->'avatars'))
+ from todo_v2.spaces s cross join lateral (select todo_v2.space_sync_metadata(s.id,uid) as meta) m
+ where s.id=sid and m.meta is not null
+$$;
+-- Membership and the existing authenticated dispatcher remain the access boundary.
+-- A version covers all visible metadata, not just the task revision. No task JSON
+-- is read for an unchanged poll; avatars, permissions and workspace changes still refresh.
+create function todo_v2.state_snapshot(sid uuid,uid uuid,known_version text) returns jsonb language plpgsql stable set search_path='' as $$
+declare meta jsonb; who jsonb; version text; d jsonb;
+begin
+ meta:=todo_v2.space_sync_metadata(sid,uid);
+ if meta is null then return null;end if;
+ select jsonb_build_object('user',a.display_name,'platformAdmin',a.platform_admin,'spaces',todo_v2.account_spaces(uid)) into who
+ from todo_v2.accounts a where a.id=uid and not a.disabled;
+ if who is null then return null;end if;
+ meta:=meta||who;
+ version:=todo_v2.sha(meta::text);
+ if known_version=version then
+  return jsonb_build_object('unchanged',true,'spaceId',sid,'revision',meta->'revision','syncVersion',version);
+ end if;
+ select s.data into d from todo_v2.spaces s where s.id=sid and s.archived_at is null;
+ return (meta-'avatars')||jsonb_build_object('data',d||jsonb_build_object('avatars',meta->'avatars'),'syncVersion',version);
+end$$;
 create function todo_v2.username_reserved(value text) returns boolean
 language sql stable set search_path='' as $$
  select exists(select 1 from todo_v2.config c where c.key='reserved_username:'||
@@ -426,7 +449,7 @@ begin
  delete from todo_v2.presence where space_id=sid and last_seen<now()-interval '2 minutes';
  return jsonb_build_object('active',(select coalesce(jsonb_agg(ac.display_name order by ac.username),'[]') from todo_v2.presence pr join todo_v2.accounts ac on ac.id=pr.account_id where pr.space_id=sid and pr.account_id<>a.id and pr.last_seen>now()-interval '3 seconds' and not ac.disabled));
  end if;
- if op='state' then return todo_v2.public_space(sid,a.id)||jsonb_build_object('user',a.display_name,'platformAdmin',a.platform_admin,'spaces',todo_v2.account_spaces(a.id));end if;
+ if op='state' then return todo_v2.state_snapshot(sid,a.id,p->>'knownVersion');end if;
  if op='export' then
  if not todo_v2.rate('export:'||a.id::text,10,3600) then return todo_v2.fail('Export limit reached',429);end if;
  d:=s.data-'avatars';

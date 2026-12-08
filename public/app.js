@@ -54,7 +54,7 @@ function avatarContent(n){if(state?.guest&&n==="Guest")return esc(initials(n))+'
 const avatar=n=>'<span class="avatar" title="'+esc(n)+'">'+avatarContent(n)+'</span>';
 document.addEventListener("error",e=>{if(e.target?.classList?.contains("avatar-photo"))e.target.remove()},true);
 function options(items,value,placeholder){return '<option value="">'+esc(placeholder)+'</option>'+items.map(i=>{const k=typeof i==="string"?i:i.id,label=typeof i==="string"?i:i.name;return '<option value="'+esc(k)+'" '+(k===value?"selected":"")+'>'+esc(label)+'</option>'}).join("")}
-async function api(path,method="GET",data,spaceId=activeSpace){if(state?.guest)throw Error("Guest data stays on this device.");const target="/api/"+path+(path==="state"&&spaceId?"?spaceId="+encodeURIComponent(spaceId):"");const r=await fetch(target,{method,credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(15000),headers:{"Content-Type":"application/json"},body:data===undefined?undefined:JSON.stringify(data)});let out;try{out=await r.json()}catch{throw Error("Server response unavailable. Try again.")}if(!r.ok){const e=Error(out.error||"Request failed");e.status=r.status;throw e}return out}
+async function api(path,method="GET",data,spaceId=activeSpace,knownVersion=null){if(state?.guest)throw Error("Guest data stays on this device.");const params=new URLSearchParams();if(path==="state"){if(spaceId)params.set("spaceId",spaceId);if(method==="GET"&&knownVersion)params.set("knownVersion",knownVersion)}const query=params.toString(),target="/api/"+path+(query?"?"+query:"");const r=await fetch(target,{method,credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(15000),headers:{"Content-Type":"application/json"},body:data===undefined?undefined:JSON.stringify(data)});let out;try{out=await r.json()}catch{throw Error("Server response unavailable. Try again.")}if(!r.ok){const e=Error(out.error||"Request failed");e.status=r.status;throw e}return out}
 // Guest work never enters the signed-in state loader or the workspace API.
 const guestKey="overspill-todo-guest-v1",guestModeKey="overspill-todo-guest-active";
 const guestPalette=[
@@ -237,7 +237,10 @@ function bootStatus(failed){
 }
 $("#appBootRetry").onclick=()=>{if(!loading){bootStatus(false);load()}};
 function message(text=""){ $("#notice").textContent=text;const d=$("dialog[open] .dialog-error");if(d)d.textContent=text }
+let syncFailures=0,nextSyncAt=0;
+function resetSyncBackoff(){syncFailures=0;nextSyncAt=0}
 function applyState(next){
+  resetSyncBackoff();
   const reveal=bootPending||state?.spaceId!==next.spaceId;
   state=next;activeSpace=next.spaceId||null;
   try{if(activeSpace)sessionStorage.setItem("todo-space",activeSpace)}catch{}
@@ -254,11 +257,12 @@ function applyAuthFailure(e){
   return true;
 }
 async function load(silent=false){
-  if(state?.guest||busy||loading||drag||silent&&openAssignee)return;
+  if(state?.guest||busy||loading||drag||silent&&(openAssignee||Date.now()<nextSyncAt))return;
   loading=true;if(!silent)setSync("Syncing");
+  const knownVersion=silent&&typeof state?.syncVersion==="string"&&/^[a-f0-9]{64}$/.test(state.syncVersion)?state.syncVersion:null;
   try{
     let next;
-    try{next=await api("state")}
+    try{next=await api("state","GET",undefined,activeSpace,knownVersion)}
     catch(e){
       if(state?.guest)return;
       if(activeSpace&&(e.status===403||e.status===404)){
@@ -266,11 +270,21 @@ async function load(silent=false){
       }else throw e;
     }
     if(state?.guest)return;
-    if(busy||drag||state&&state.spaceId===next.spaceId&&next.revision<state.revision){if(!busy)setSync("Synced");return}
-    if(silent&&openAssignee)return;
+    if(busy||drag||silent&&openAssignee)return;
+    if(next?.unchanged===true){
+      if(knownVersion&&state?.syncVersion===knownVersion&&next.syncVersion===knownVersion&&next.spaceId===state.spaceId&&next.revision===state.revision){
+        resetSyncBackoff();setSync("Synced");return;
+      }
+      // Never replace the cached workspace with a revision-only response.
+      next=await api("state");
+      if(state?.guest||busy||drag||silent&&openAssignee)return;
+    }
+    if(!next?.data||!Number.isSafeInteger(next.revision))throw Error("Unexpected workspace response.");
+    if(state&&state.spaceId===next.spaceId&&next.revision<state.revision){resetSyncBackoff();setSync("Synced");return}
     applyState(next);
   }catch(e){
     if(state?.guest||applyAuthFailure(e))return;
+    syncFailures=Math.min(syncFailures+1,4);nextSyncAt=Date.now()+Math.min(60000,10000*2**syncFailures);
     if(bootPending)bootStatus(true);
     else if(!silent)message(e.message);
     setSync("Connection unavailable");
@@ -552,7 +566,11 @@ $("#deleteTask").onclick=async()=>{const t=tasks().find(x=>x.id===editing);const
 $("#projectForm").addEventListener("submit",async e=>{e.preventDefault();const f=e.currentTarget,a=Object.fromEntries(new FormData(f)),name=a.name.trim(),key=projectEditing||id(),existing=!!projectEditing;if(!name)return;const b=$("#saveProject");b.disabled=true;try{if(await change(d=>{const fields={name,description:a.description,color:color(a.color)};if(existing){const p=d.projects.find(x=>x.id===key);if(!p)throw Error("Project no longer exists");Object.assign(p,fields)}else d.projects.push({id:key,workspace:d.workspaces[0]?.id||"w1",...fields})},(existing?"updated project ":"created project ")+name)){view="p:"+key;$("#projectDialog").close();render()}}finally{b.disabled=false}});
 $("#deleteProject").onclick=async()=>{const p=projects().find(x=>x.id===projectEditing);const space=state?.spaceId;if(!p||!await window.todoConfirm({title:"Delete project?",message:"“"+p.name+"” will be deleted. Its tasks will remain in All tasks without a project.",confirmLabel:"Delete project",danger:true})||state?.spaceId!==space||projectEditing!==p.id)return;if(await change(d=>{d.projects=d.projects.filter(x=>x.id!==p.id);d.tasks=d.tasks.map(t=>t.project===p.id?{...t,project:""}:t)},"deleted project "+p.name)){$("#projectDialog").close();view="all";render()}};
 document.addEventListener("keydown",e=>{if(switching||!state||$("dialog[open]")||e.ctrlKey||e.metaKey||e.altKey||["INPUT","TEXTAREA","SELECT"].includes(document.activeElement?.tagName))return;if(e.key==="n"){e.preventDefault();showComposer()}if(e.key==="/"){e.preventDefault();showSearch()}});
-setInterval(()=>{if(state&&!state.guest&&!busy&&!loading&&!drag&&!$("dialog[open]")&&document.visibilityState==="visible")load(true)},10000);if(window.todoRecovery?.pending.invite||!guestActive()||!openGuest())load().finally(()=>{if(!state)window.startVerification?.()});
+function autoSync(){if(state&&!state.guest&&!busy&&!loading&&!drag&&!openAssignee&&!$("dialog[open]")&&document.visibilityState==="visible")void load(true)}
+setInterval(autoSync,10000);
+window.addEventListener("online",()=>{resetSyncBackoff();autoSync()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){resetSyncBackoff();autoSync()}});
+if(window.todoRecovery?.pending.invite||!guestActive()||!openGuest())load().finally(()=>{if(!state)window.startVerification?.()});
 
 function syncProjectColors(){const selected=$("#projectForm").elements.color.value.toLowerCase();$$("[data-project-color]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.projectColor===selected)))}
 $("#projectSwatches").addEventListener("click",e=>{const b=e.target.closest("[data-project-color]");if(!b)return;$("#projectForm").elements.color.value=b.dataset.projectColor;syncProjectColors()});$("#projectForm").elements.color.addEventListener("input",syncProjectColors);
