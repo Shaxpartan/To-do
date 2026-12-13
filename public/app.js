@@ -5,7 +5,27 @@ const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const color=c=>/^#[0-9a-f]{6}$/i.test(c||"")?c:"#7976ed";
 const id=()=>crypto.randomUUID(), dateKey=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"), today=()=>dateKey(new Date());
 const initials=n=>String(n||"?").slice(0,2).toUpperCase(), done=t=>t.status==="Done";
-let state=null,user="",members=[],view="all",editing=null,projectEditing=null,busy=false,loading=false,drag=null,switching=false,activeSpace=null;try{activeSpace=sessionStorage.getItem("todo-space")}catch{}const writable=()=>!switching&&!!state&&state.role!=="viewer";
+// The last team is only a browser preference; the state API still checks membership.
+const spaceCookie="todo_last_space",spaceHandoffKey="todo-space";
+const validSpace=sid=>typeof sid==="string"&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(sid);
+function savedSpace(){
+  try{
+    const value=document.cookie.split(";").map(part=>part.trim()).find(part=>part.startsWith(spaceCookie+"="))?.slice(spaceCookie.length+1);
+    if(validSpace(value))return value;
+  }catch{}
+  return null;
+}
+function initialSpace(){
+  // Invite joins and team deletion pass an explicit one-time destination.
+  try{const value=sessionStorage.getItem(spaceHandoffKey);if(validSpace(value))return value}catch{}
+  return savedSpace();
+}
+function rememberSpace(sid){
+  if(!validSpace(sid))return;
+  try{document.cookie=spaceCookie+"="+sid+"; Path=/; Max-Age=15552000; SameSite=Lax; Secure"}catch{}
+}
+let state=null,user="",members=[],view="all",editing=null,projectEditing=null,busy=false,loading=false,drag=null,switching=false,activeSpace=initialSpace();
+const writable=()=>!switching&&!!state&&state.role!=="viewer";
 const tasks=()=>state?.data.tasks||[],projects=()=>state?.data.projects||[];
 let renderProjects=null,renderChildren=null;
 const projectFor=t=>renderProjects?renderProjects.get(t.project):projects().find(p=>p.id===t.project);
@@ -241,11 +261,15 @@ $("#appBootRetry").onclick=()=>{if(!loading){bootStatus(false);load()}};
 function message(text=""){ $("#notice").textContent=text;const d=$("dialog[open] .dialog-error");if(d)d.textContent=text }
 let syncFailures=0,nextSyncAt=0;
 function resetSyncBackoff(){syncFailures=0;nextSyncAt=0}
-function applyState(next){
+function applyState(next,selected=false){
   resetSyncBackoff();
-  const reveal=bootPending||state?.spaceId!==next.spaceId;
+  const previous=state?.spaceId;
+  const reveal=bootPending||previous!==next.spaceId;
+  const remembered=savedSpace();
   state=next;activeSpace=next.spaceId||null;
-  try{if(activeSpace)sessionStorage.setItem("todo-space",activeSpace)}catch{}
+  // Syncing an older, open tab must not overwrite a selection made in another tab.
+  if(activeSpace!==remembered&&(selected||!previous||previous!==activeSpace&&previous===remembered))rememberSpace(activeSpace);
+  if(!previous)try{sessionStorage.removeItem(spaceHandoffKey)}catch{}
   user=next.user;members=next.members||[];
   $("#login").classList.add("hidden");$("#app").classList.remove("hidden");$("#loginError").textContent="";
   finishBoot();setSync("Synced");render();if(reveal)revealWorkspace();
@@ -310,7 +334,7 @@ async function switchSpace(sid){
     if(next.spaceId!==sid)throw Error("That workspace is unavailable.");
     hideComposer();view="all";inboxTaskId=null;
     $("#search").value="";$("#personFilter").value="";$("#searchPanel").classList.add("hidden");
-    message();switching=false;applyState(next);
+    message();switching=false;applyState(next,true);
     requestAnimationFrame(()=>{if(!switching&&state===next)$("#title").focus({preventScroll:true})});
     return true;
   }catch(e){
@@ -439,6 +463,7 @@ function navigateTaskView(next){
  $("#search").value="";$("#personFilter").value="";$("#sidebar").classList.remove("open");render();if(changed)revealWorkspace();
 }
 function openAllTasks(){if(state){navigateTaskView("all");$("#title").focus({preventScroll:true})}}
+$("#homeTasks").onclick=openAllTasks;
 function openInbox(shouldFocus=true){
   if(!state)return;
   const changed=view!=="inbox";if(shouldFocus)inboxTaskId=null;view="inbox";$("#sidebar").classList.remove("open");hideComposer();
