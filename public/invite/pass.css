@@ -31,7 +31,7 @@ button:disabled{cursor:wait;opacity:.7}
 .secondary:hover{border-color:var(--focus)}
 .auth-options{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
 .exit{padding:7px;display:grid;place-items:center;color:var(--muted);text-decoration:none}
-.exit:hover,.brand:hover{color:var(--focus)}
+.exit:hover{color:var(--focus)}
 button:focus-visible,a:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
 .pass-error{color:var(--error);font-size:13px;line-height:1.45;margin:2px 0 0}
 .pass-error:empty{display:none}
